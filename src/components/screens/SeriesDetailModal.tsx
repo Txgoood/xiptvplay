@@ -22,6 +22,7 @@ import {
   Loader2,
   Tv,
   CheckCircle2,
+  Heart,
 } from 'lucide-react';
 
 const TrailerModal = React.lazy(()=>import('./TrailerModal'));
@@ -36,6 +37,8 @@ interface SeriesDetailModalProps {
   initialSeason?: number;
   initialEpisode?: number;
   profileId?: string;
+  isFavorite: boolean;
+  onToggleFavorite: (item: MediaItem) => void;
 }
 
 export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
@@ -49,6 +52,8 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
   initialSeason,
   initialEpisode,
   profileId = 'parent',
+  isFavorite,
+  onToggleFavorite,
 }) => {
   const [trailer,setTrailer]=useState<{season?:number}|null>(null);
   const closeTrailer=React.useCallback(()=>setTrailer(null),[]);
@@ -222,7 +227,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
 
         {/* Modal Body / Episodes Section */}
         <div className={`flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-3 sm:p-5 landscape:p-3 flex flex-col gap-3 sm:gap-4 no-scrollbar ${tv?"tv-series-episodes":""}`}>
-          <div className={tv?"tv-series-toolbar":""}><button type="button" onClick={()=>setTrailer({})} className="rounded-lg bg-[#28282b] px-3 py-2">▷ Fragman</button><button type="button" onClick={()=>setTrailer({season:selectedSeason})} className="rounded-lg bg-[#28282b] px-3 py-2">Sezon {selectedSeason} fragmanı</button><FollowButton key={seriesItem.id} profile={profileId} item={seriesItem} detail={verifiedDetail}/>{tv&&currentEpisodes.length>0&&<div className="tv-series-batch"><button type="button" onClick={()=>onScheduleEpisodes(currentEpisodes,seriesItem)} title="Sezonu Zamanla" aria-label={`Sezon ${selectedSeason} zamanla`}><Calendar size={19}/></button><button type="button" onClick={handleDownloadAllSeason} title="Sezonu İndir" aria-label={`Sezon ${selectedSeason} indir`}><Download size={19}/></button></div>}</div>
+          <div className={tv?"tv-series-toolbar":""}><button type="button" onClick={()=>setTrailer({})} className="rounded-lg bg-[#28282b] px-3 py-2">▷ Fragman</button><button type="button" onClick={()=>setTrailer({season:selectedSeason})} className="rounded-lg bg-[#28282b] px-3 py-2">Sezon {selectedSeason} fragmanı</button><FollowButton key={seriesItem.id} profile={profileId} item={seriesItem} detail={verifiedDetail}/><button type="button" aria-pressed={isFavorite} aria-label={isFavorite?'Diziyi favorilerden çıkar':'Diziyi favorilere ekle'} title={isFavorite?'Favorilerden çıkar':'Favorilere ekle'} onClick={()=>onToggleFavorite(seriesItem)} className={'inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 '+(isFavorite?'bg-[#4b253b] text-pink-300':'bg-[#28282b] text-white')}><Heart size={18} fill={isFavorite?'currentColor':'none'}/><span>{isFavorite?'Favoride':'Favori'}</span></button>{tv&&currentEpisodes.length>0&&<div className="tv-series-batch"><button type="button" onClick={()=>onScheduleEpisodes(currentEpisodes,seriesItem)} title="Sezonu Zamanla" aria-label={`Sezon ${selectedSeason} zamanla`}><Calendar size={19}/></button><button type="button" onClick={handleDownloadAllSeason} title="Sezonu İndir" aria-label={`Sezon ${selectedSeason} indir`}><Download size={19}/></button></div>}</div>
           {loading ? (
             <div className="flex flex-col items-center justify-center py-16 gap-3 text-center">
               <Loader2 className="w-8 h-8 text-[#00f0ff] animate-spin" />
