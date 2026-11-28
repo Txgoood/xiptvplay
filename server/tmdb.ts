@@ -86,6 +86,8 @@ export function createTmdbDetailsHandler(fetcher: typeof fetch = fetch) {
       year: Number(req.query.year) >= 1900 && Number(req.query.year) <= 2100 ? Number(req.query.year) : undefined,
       tmdbId: /^\d{1,10}$/.test(String(req.query.tmdbId || '')) && Number(req.query.tmdbId) > 0 ? Number(req.query.tmdbId) : undefined,
       imdbId: /^tt\d{5,12}$/.test(String(req.query.imdbId || '')) ? String(req.query.imdbId) : undefined,
+      trailers: req.query.trailers === '1',
+      season: /^\d{1,3}$/.test(String(req.query.season??''))?Number(req.query.season):undefined,
       searchOnly: req.query.searchOnly === '1',
       collectionId: /^\d{1,10}$/.test(String(req.query.collectionId || '')) && Number(req.query.collectionId) > 0 ? Number(req.query.collectionId) : undefined };
     const key = JSON.stringify(input);
@@ -109,6 +111,17 @@ export function createTmdbDetailsHandler(fetcher: typeof fetch = fetch) {
             if (!response.ok) throw new TmdbLookupError(502, 'TMDB_UPSTREAM_ERROR', 'Film bilgi servisi şu anda yanıt veremiyor.');
             return response.json();
           };
+          if(input.trailers && input.tmdbId){
+            const base='/'+(input.type==='series'?'tv':'movie')+'/'+input.tmdbId+(input.type==='series'&&input.season!==undefined?'/season/'+input.season:'')+'/videos';
+            const results=await Promise.allSettled(['tr-TR','en-US'].map(lang=>get(base,lang)));
+            if(results.every(x=>x.status==='rejected'))throw (results[0] as PromiseRejectedResult).reason;
+            const raw=results.flatMap(x=>x.status==='fulfilled'&&Array.isArray(x.value.results)?x.value.results:[]);
+            const seen=new Set<string>();
+            const trailers=raw.filter((v:any)=>v.site==='YouTube'&&/^[A-Za-z0-9_-]{11}$/.test(v.key)&&['Trailer','Teaser'].includes(v.type))
+              .sort((a:any,b:any)=>Number(b.iso_639_1==='tr')-Number(a.iso_639_1==='tr')||Number(b.official===true)-Number(a.official===true)||Number(b.type==='Trailer')-Number(a.type==='Trailer'))
+              .filter((v:any)=>!seen.has(v.key)&&seen.add(v.key)).slice(0,12).map((v:any)=>({key:v.key,name:String(v.name||'Fragman'),language:v.iso_639_1,official:v.official===true}));
+            return {status:200,body:{trailers}};
+          }
           const body = input.collectionId ? await resolveTmdbCollection(input.collectionId, get) : await resolveTmdbDetails(input, get);
           return { status: 200, body };
         } catch (error) {

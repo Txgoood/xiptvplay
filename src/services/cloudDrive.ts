@@ -26,6 +26,7 @@ export interface CloudSnapshot {
   favorites: Record<string, unknown[]>;
   history: Record<string, unknown[]>;
   settings: ReturnType<typeof StorageService.getSettings>;
+  trailerPreferences?: Record<string,string>;
 }
 const encode = (data: Uint8Array) => btoa(Array.from(data, b => String.fromCharCode(b)).join(''));
 const decode = (data: string) => Uint8Array.from(atob(data), char => char.charCodeAt(0));
@@ -103,7 +104,8 @@ const collect = ():CloudSnapshot => {
     try{history[id]=JSON.parse(localStorage.getItem('xiptvplay_watch_history_v1_'+id)||'[]');}
     catch{history[id]=[];}
   }
-  return {schema:1,createdAt:new Date().toISOString(),profiles,
+  const trailerPreferences:Record<string,string>={};for(const key of Object.keys(localStorage))if(key==='xiptvplay_tmdb_choices_v1'||key.startsWith('xiptv_trailer_choice_v1_')){const value=localStorage.getItem(key);if(value!==null)trailerPreferences[key]=value;}
+  return {schema:1,createdAt:new Date().toISOString(),profiles,trailerPreferences,
     playlists:StorageService.getPlaylists(),favorites,history,settings:StorageService.getSettings()};
 };
 export const CloudDriveService={
@@ -179,6 +181,10 @@ export const CloudDriveService={
     }
     for(const [id,items] of Object.entries(snapshot.history||{})){
       if(Array.isArray(items))localStorage.setItem('xiptvplay_watch_history_v1_'+id,JSON.stringify(items));
+    }
+    for(const [key,value] of Object.entries(snapshot.trailerPreferences||{}))if(typeof value==='string'){
+      if(key==='xiptvplay_tmdb_choices_v1'){try{const incoming=JSON.parse(value);const local=JSON.parse(localStorage.getItem(key)||'{}');localStorage.setItem(key,JSON.stringify({...incoming,...local}));window.dispatchEvent(new StorageEvent('storage',{key}));}catch{}}
+      else if(key.startsWith('xiptv_trailer_choice_v1_')&&/^[A-Za-z0-9_-]{11}$/.test(value)&&!localStorage.getItem(key))localStorage.setItem(key,value);
     }
     localStorage.setItem(OWNER_KEY,session.accountId);
     localStorage.setItem(LAST_SYNC_KEY,new Date().toISOString());

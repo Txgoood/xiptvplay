@@ -28,12 +28,13 @@ export function savedChoices(): Record<string, number> {
   return choicesMemory!;
 }
 export function rememberTmdbChoice(media: MediaItem, id: number) {
-  const choices = {...savedChoices()}; delete choices[media.id]; choices[media.id] = id;
-  choicesMemory = Object.fromEntries(Object.entries(choices).slice(-400));
+  const choices = {...savedChoices()}; delete choices[media.id]; choices[media.id] = id; if(media.imdbId)choices[media.type+':imdb:'+media.imdbId]=id; if(media.year)choices[media.type+':title:'+JSON.stringify(tmdbTitleQueries(media.title).queries)+':'+media.year]=id;
+  choicesMemory = choices;
   try { localStorage.setItem(CHOICE_KEY, JSON.stringify(choicesMemory)); } catch {}
 }
+function manualChoice(media:MediaItem){const choices=savedChoices();return choices[media.id] || (media.imdbId?choices[media.type+':imdb:'+media.imdbId]:undefined) || (media.year?choices[media.type+':title:'+JSON.stringify(tmdbTitleQueries(media.title).queries)+':'+media.year]:undefined);}
 function cacheKey(media: MediaItem, id?: number) {
-  const actualId = id || savedChoices()[media.id] || media.tmdbId;
+  const actualId = id || manualChoice(media) || media.tmdbId;
   return JSON.stringify(actualId ? [media.type, actualId] : [media.type, media.imdbId || null, tmdbTitleQueries(media.title).queries, media.year || null]);
 }
 function hydrateCache() {
@@ -68,7 +69,7 @@ if (typeof window !== 'undefined') {
 }
 async function request(media: MediaItem, options: { tmdbId?: number; query?: string; searchOnly?: boolean } = {}) {
   const params = new URLSearchParams({ type: media.type, title: options.query || media.title });
-  const id = options.tmdbId || (!options.searchOnly && (savedChoices()[media.id] || media.tmdbId));
+  const id = options.tmdbId || (!options.searchOnly && (manualChoice(media) || media.tmdbId));
   if (id) params.set('tmdbId', String(id));
   if (!options.searchOnly && !id && media.imdbId) params.set('imdbId', media.imdbId);
   if (media.year) params.set('year', String(media.year));

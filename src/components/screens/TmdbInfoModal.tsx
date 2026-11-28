@@ -9,6 +9,7 @@ import { FollowButton } from './FollowingShelf';
 import { SimilarMediaSection } from './SimilarMediaSection';
 import { MovieCollectionSection } from './MovieCollectionSection';
 
+const TrailerModal = React.lazy(()=>import('./TrailerModal'));
 interface Props {
   media: MediaItem | null;
   profileId?: string;
@@ -24,6 +25,8 @@ interface Props {
 }
 
 export const TmdbInfoModal: React.FC<Props> = ({ profileId = 'parent', media, catalog = [], isChildMode = false, onSelectRelated, onClose, onPlay, onDownload, onOpenSeries, onFavorite, onSchedule }) => {
+  const [trailerOpen,setTrailerOpen]=useState(false);
+  const closeTrailer=React.useCallback(()=>setTrailerOpen(false),[]);
   const [details, setDetails] = useState<TmdbDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -37,7 +40,7 @@ export const TmdbInfoModal: React.FC<Props> = ({ profileId = 'parent', media, ca
   const [searchError, setSearchError] = useState('');
   const searchGeneration = React.useRef(0);
   useEffect(() => {
-    setSelection(undefined); setChoices([]); setSearchOpen(false); setSearchError(''); setSearching(false);
+    setTrailerOpen(false); setSelection(undefined); setChoices([]); setSearchOpen(false); setSearchError(''); setSearching(false);
     setQuery(media ? tmdbTitleQueries(media.title).queries[0] || media.title : '');
     searchGeneration.current++;
   }, [media?.id]);
@@ -110,7 +113,7 @@ export const TmdbInfoModal: React.FC<Props> = ({ profileId = 'parent', media, ca
             {(!tv||!isChildMode)&&<button onClick={() => { onClose(); media.type === 'series' ? onOpenSeries(media) : onDownload(media); }} className="flex items-center gap-2 rounded-full px-5 py-2.5 bg-[#28282b] text-sm font-semibold"><Download size={17}/>{media.type === 'series' ? 'Bölüm İndir' : 'İndir'}</button>}
             {tv&&!isChildMode&&onFavorite&&<button aria-pressed={Boolean(media.isFavorite)} onClick={()=>onFavorite(media.id)}><Heart size={20} fill={media.isFavorite?'currentColor':'none'}/> {media.isFavorite?'Favoriden çıkar':'Favori'}</button>}
             {tv&&!isChildMode&&media.type==='movie'&&onSchedule&&<button onClick={()=>{onClose();onSchedule(media);}}><CalendarDays size={20}/> Zamanla</button>}
-            {details?.trailerKey && <a className="flex items-center gap-2 rounded-full px-4 py-2.5 bg-[#28282b] text-sm" href={'https://www.youtube.com/watch?v=' + encodeURIComponent(details.trailerKey)} target="_blank" rel="noopener noreferrer"><Film size={17}/> Fragman <ExternalLink size={12}/></a>}
+            {!isChildMode&&<button type="button" className="flex items-center gap-2 rounded-full px-4 py-2.5 bg-[#28282b] text-sm" onClick={()=>setTrailerOpen(true)}><Film size={17}/> Fragman</button>}
           </div>
           </div>
           {media.type === 'movie' && details?.collection && <MovieCollectionSection key={details.collection.id} collection={details.collection} media={media} tmdbId={details.id} catalog={catalog} isChildMode={isChildMode}
@@ -129,6 +132,7 @@ export const TmdbInfoModal: React.FC<Props> = ({ profileId = 'parent', media, ca
           <p className="text-[10px] text-[#849495]">Film ve dizi bilgileri TMDB tarafından sağlanır. TMDB bu uygulamayı desteklemez veya onaylamaz.</p>
         </div>
       </section>
+      {trailerOpen&&<React.Suspense fallback={null}><TrailerModal media={media} details={details} onClose={closeTrailer}/></React.Suspense>}
     </div>
   );
 };
