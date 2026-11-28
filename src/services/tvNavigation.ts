@@ -12,6 +12,7 @@ export function installTvNavigation() {
     return r.width>0 && r.height>0 && s.visibility!=='hidden' && s.display!=='none' && !e.closest('[inert],[aria-hidden="true"]');
   };
   const modal = () => {
+    const trailerFull=document.querySelector<HTMLElement>('[data-trailer-full="true"]');if(trailerFull&&visible(trailerFull))return trailerFull;
     const items=Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"],[class*="fixed"][class*="inset-0"]')).filter(e=>visible(e)&&e.querySelector(selector));
     const layer=(e:HTMLElement)=>{let z=0;for(let p:HTMLElement|null=e;p;p=p.parentElement){const n=Number(getComputedStyle(p).zIndex);if(Number.isFinite(n))z=Math.max(z,n);}return z;};
     return items.sort((a,b)=>(layer(a))-(layer(b))).pop() || null;
@@ -78,6 +79,7 @@ export function installTvNavigation() {
   let lastHorizontal = 0, lastDirection = '', lastChip: HTMLElement | undefined;
   window.addEventListener('keydown',e=>{
     if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;
+    if(document.querySelector('[data-trailer-controls-hidden="true"]'))return;
     if(document.querySelector('.interface-setup'))return;
     reconcile();
     if(e.repeat){const now=performance.now();if(now-lastRepeat<75){e.preventDefault();e.stopImmediatePropagation();return;}lastRepeat=now;}

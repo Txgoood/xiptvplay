@@ -1,5 +1,5 @@
 name: Build Android APK
-run-name: XIPTV Play Android TRAILER BACK STACK FIX v1.5.16 (69) • ${{ github.event_name }} • ${{ github.sha }}
+run-name: XIPTV Play Android TRAILER FULLSCREEN AUTO HIDE v1.5.17 (70) • ${{ github.event_name }} • ${{ github.sha }}
 # Stable signing verification after GitHub repository secret registration.
 
 on:
@@ -126,7 +126,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: XIPTV-Play-v1.5.16-Build69-TV-EXPERIENCE-2.0
+          name: XIPTV-Play-v1.5.17-Build70-TV-EXPERIENCE-2.0
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
@@ -157,7 +157,7 @@ jobs:
       - name: Download APK produced by build job
         uses: actions/download-artifact@v4
         with:
-          name: XIPTV-Play-v1.5.16-Build69-TV-EXPERIENCE-2.0
+          name: XIPTV-Play-v1.5.17-Build70-TV-EXPERIENCE-2.0
           path: emulator-apk
 
       - name: Download player controls test APK
