@@ -198,6 +198,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
   const handleTabChange = (tab: 'all' | 'live' | 'movie' | 'series') => {
     setActiveTab(tab);
     setSelectedCategory('Tümü');
+    setSearchQuery('');
     setVisibleCount(PAGE_CHUNK);
   };
 

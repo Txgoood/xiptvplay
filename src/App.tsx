@@ -740,8 +740,11 @@ export default function App() {
   // Open Playlist in Catalog
   const handleSelectPlaylist = (playlist: Playlist) => {
     setActivePlaylist(playlist);
-    const items = StorageService.getPlaylistItems(playlist.id);
-    setCatalogItems(items);
+    // The active catalog may be richer than the synchronous storage cache.
+    // Selecting a favorite within the same playlist must never overwrite it.
+    if (activePlaylistRef.current?.id !== playlist.id) {
+      setCatalogItems(StorageService.getPlaylistItems(playlist.id));
+    }
     setCurrentScreen('catalog');
   };
 
@@ -1525,7 +1528,7 @@ export default function App() {
                   }
                 }}
                 onRemoveFavorite={handleToggleFavorite}
-                onOpenCategory={row=>{const target=playlists.find(p=>p.id===row.playlistId);if(!target){showToast('Playlist bulunamadı.');return;}try{sessionStorage.setItem('xiptv_catalog_session_'+historyProfileId+'_'+target.id,JSON.stringify({tab:row.tab,category:row.name,search:''}));sessionStorage.removeItem('xiptv_catalog_session_'+historyProfileId+'_'+target.id+'_scroll');}catch{}handleSelectPlaylist(target);}}
+                onOpenCategory={row=>{setTvTabRequest(null);const target=playlists.find(p=>p.id===row.playlistId);if(!target){showToast('Playlist bulunamadı.');return;}try{sessionStorage.setItem('xiptv_catalog_session_'+historyProfileId+'_'+target.id,JSON.stringify({tab:row.tab,category:row.name,search:''}));sessionStorage.removeItem('xiptv_catalog_session_'+historyProfileId+'_'+target.id+'_scroll');}catch{}handleSelectPlaylist(target);}}
                  onOpenCatalog={() => setCurrentScreen('catalog')}
               />
             )}
