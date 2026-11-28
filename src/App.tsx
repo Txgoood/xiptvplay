@@ -1346,7 +1346,7 @@ export default function App() {
   useEffect(() => {
     if (!isTvMode() && detectInterfaceMode()!=='tv') return;
     const back = (event: Event) => {
-      if(event.defaultPrevented)return;
+      if(event.defaultPrevented||document.querySelector('[data-trailer-overlay="true"],[data-trailer-loading="true"]'))return;
       if (activePlayerMedia) { setActivePlayerMedia(null); return; }
       if (isSearchOpen) { setIsSearchOpen(false); return; }
       if (familyDialogMode) { setFamilyDialogMode(null); return; }

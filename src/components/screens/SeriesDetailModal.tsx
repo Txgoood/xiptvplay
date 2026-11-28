@@ -421,7 +421,7 @@ export const SeriesDetailModal: React.FC<SeriesDetailModalProps> = ({
           )}
         </div>
       </div>
-      {trailer&&<React.Suspense fallback={null}><TrailerModal media={seriesItem} season={trailer.season} onClose={closeTrailer}/></React.Suspense>}
+      {trailer&&<React.Suspense fallback={<div data-trailer-loading="true" className="fixed inset-0 z-[250] bg-black/90 flex items-center justify-center" onClick={event=>event.stopPropagation()}><button type="button" onClick={closeTrailer}>Fragman yükleniyor… · Geri</button></div>}><TrailerModal media={seriesItem} season={trailer.season} onClose={closeTrailer}/></React.Suspense>}
     </div>
   );
 };

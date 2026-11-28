@@ -72,7 +72,7 @@ export const TmdbInfoModal: React.FC<Props> = ({ profileId = 'parent', media, ca
   if (!media) return null;
   const tv=isTvMode();
   return (
-    <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/85 p-0 sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/85 p-0 sm:p-4" onClick={event=>{if(event.target===event.currentTarget&&!trailerOpen)onClose();}}>
       <section role="dialog" aria-modal="true" aria-label={media.title + ' bilgileri'} onClick={event => event.stopPropagation()} className={`relative w-full sm:max-w-xl max-h-[94dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[#171719] text-white border border-white/10 ${tv?"tv-movie-detail":""}`}>
         <button onClick={onClose} className="absolute top-3 right-3 z-10 rounded-full p-2 bg-black/75" aria-label="Bilgi ekranını kapat"><X size={20}/></button>
         {tv&&<div className="tv-movie-ambient" aria-hidden="true"><img src={details?.backdrop || media.backdrop || details?.poster || media.poster} alt=""/><div/></div>}
@@ -132,7 +132,7 @@ export const TmdbInfoModal: React.FC<Props> = ({ profileId = 'parent', media, ca
           <p className="text-[10px] text-[#849495]">Film ve dizi bilgileri TMDB tarafından sağlanır. TMDB bu uygulamayı desteklemez veya onaylamaz.</p>
         </div>
       </section>
-      {trailerOpen&&<React.Suspense fallback={null}><TrailerModal media={media} details={details} onClose={closeTrailer}/></React.Suspense>}
+      {trailerOpen&&<React.Suspense fallback={<div data-trailer-loading="true" className="fixed inset-0 z-[250] bg-black/90 flex items-center justify-center" onClick={event=>event.stopPropagation()}><button type="button" onClick={closeTrailer}>Fragman yükleniyor… · Geri</button></div>}><TrailerModal media={media} details={details} onClose={closeTrailer}/></React.Suspense>}
     </div>
   );
 };
