@@ -75,17 +75,40 @@ export async function resolveTmdbCollection(id: number, get: FetchTmdb) {
   return { id: collection.id, name: String(collection.name || 'Film Serisi'), parts };
 }
 
+export async function searchYoutubeTrailers(title:string,year:number|undefined,season:number|undefined,fetcher:typeof fetch=fetch,apiKey=(process.env.YOUTUBE_DATA_API_KEY||'').trim()){
+  if(!apiKey)return {trailers:[],searchStatus:'not_configured'};
+  const {queries}=tmdbTitleQueries(title);
+  if(!queries.length)return {trailers:[],searchStatus:'no_title'};
+  const normalize=(s:string)=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const names=queries.map(normalize).filter(x=>x.length>=3);
+  try{
+    const responses=await Promise.allSettled(queries.slice(0,2).map(async title=>{
+      const url=new URL('https://www.googleapis.com/youtube/v3/search');
+      for(const [k,v] of Object.entries({key:apiKey,part:'snippet',type:'video',videoEmbeddable:'true',videoSyndicated:'true',safeSearch:'strict',maxResults:'6',q:title+' '+(year||'')+' '+(season!==undefined?'season '+season+' ':'')+'official trailer fragman'}))url.searchParams.set(k,v);
+      const res=await fetcher(url,{signal:AbortSignal.timeout(6500)});if(!res.ok)throw Error('search failed');return res.json();
+    }));
+    if(responses.every(x=>x.status==='rejected'))return {trailers:[],searchStatus:'unavailable'};
+    const seen=new Set<string>();
+    const trailers=responses.flatMap(x=>x.status==='fulfilled'&&Array.isArray(x.value.items)?x.value.items:[]).filter((v:any)=>{
+      const name=normalize(String(v.snippet?.title||'')),key=v.id?.videoId||'';
+      return /^[A-Za-z0-9_-]{11}$/.test(key)&&names.some(n=>name.includes(n))&&/trailer|fragman|teaser|tanitim/.test(name)&&!seen.has(key)&&seen.add(key);
+    }).map((v:any)=>({key:v.id.videoId,name:String(v.snippet.title),channel:String(v.snippet.channelTitle||''),source:'youtube-search',official:false}));
+    return {trailers,searchStatus:'ok'};
+  }catch{return {trailers:[],searchStatus:'unavailable'};}
+}
 export function createTmdbDetailsHandler(fetcher: typeof fetch = fetch) {
   const cache = new Map<string, { until: number; status: number; body: unknown }>();
   const pending = new Map<string, Promise<{ status: number; body: unknown }>>();
   return async (req: Request, res: Response) => {
     const token = (process.env.TMDB_API_READ_ACCESS_TOKEN || process.env.TMDB_API_KEY || '').trim().replace(/^['"]|['"]$/g, '').replace(/^Bearer\s+/i, '');
-    if (!token) return res.status(503).json({ code: 'TMDB_NOT_CONFIGURED', error: 'Film bilgi servisi sunucuda yapılandırılmamış. İzleme ve indirme kullanılabilir.' });
+    if (!token && req.query.trailers !== '1') return res.status(503).json({ code: 'TMDB_NOT_CONFIGURED', error: 'Film bilgi servisi sunucuda yapılandırılmamış. İzleme ve indirme kullanılabilir.' });
     const title = typeof req.query.title === 'string' ? req.query.title.slice(0, 300) : '';
     const input = { type: req.query.type === 'series' ? 'series' : 'movie', title,
       year: Number(req.query.year) >= 1900 && Number(req.query.year) <= 2100 ? Number(req.query.year) : undefined,
       tmdbId: /^\d{1,10}$/.test(String(req.query.tmdbId || '')) && Number(req.query.tmdbId) > 0 ? Number(req.query.tmdbId) : undefined,
       imdbId: /^tt\d{5,12}$/.test(String(req.query.imdbId || '')) ? String(req.query.imdbId) : undefined,
+      trailers: req.query.trailers === '1',
+      season: /^\d{1,3}$/.test(String(req.query.season??''))?Number(req.query.season):undefined,
       searchOnly: req.query.searchOnly === '1',
       collectionId: /^\d{1,10}$/.test(String(req.query.collectionId || '')) && Number(req.query.collectionId) > 0 ? Number(req.query.collectionId) : undefined };
     const key = JSON.stringify(input);
@@ -109,6 +132,19 @@ export function createTmdbDetailsHandler(fetcher: typeof fetch = fetch) {
             if (!response.ok) throw new TmdbLookupError(502, 'TMDB_UPSTREAM_ERROR', 'Film bilgi servisi şu anda yanıt veremiyor.');
             return response.json();
           };
+          if(input.trailers){
+            if(!input.tmdbId||!token)return {status:200,body:await searchYoutubeTrailers(input.title,input.year,input.season,fetcher)};
+            const base='/'+(input.type==='series'?'tv':'movie')+'/'+input.tmdbId+(input.type==='series'&&input.season!==undefined?'/season/'+input.season:'')+'/videos';
+            const results=await Promise.allSettled(['tr-TR','en-US'].map(lang=>get(base,lang)));
+            if(results.every(x=>x.status==='rejected'))return {status:200,body:{...await searchYoutubeTrailers(input.title,input.year,input.season,fetcher),tmdbStatus:'unavailable'}};
+            const raw=results.flatMap(x=>x.status==='fulfilled'&&Array.isArray(x.value.results)?x.value.results:[]);
+            const seen=new Set<string>();
+            const trailers=raw.filter((v:any)=>v.site==='YouTube'&&/^[A-Za-z0-9_-]{11}$/.test(v.key)&&['Trailer','Teaser'].includes(v.type))
+              .sort((a:any,b:any)=>Number(b.iso_639_1==='tr')-Number(a.iso_639_1==='tr')||Number(b.official===true)-Number(a.official===true)||Number(b.type==='Trailer')-Number(a.type==='Trailer'))
+              .filter((v:any)=>!seen.has(v.key)&&seen.add(v.key)).slice(0,12).map((v:any)=>({key:v.key,name:String(v.name||'Fragman'),language:v.iso_639_1,official:v.official===true}));
+            const alternative=trailers.length?{trailers:[],searchStatus:'not_needed'}:await searchYoutubeTrailers(input.title,input.year,input.season,fetcher);
+            return {status:200,body:{trailers:[...trailers,...alternative.trailers],searchStatus:alternative.searchStatus}};
+          }
           const body = input.collectionId ? await resolveTmdbCollection(input.collectionId, get) : await resolveTmdbDetails(input, get);
           return { status: 200, body };
         } catch (error) {
@@ -125,7 +161,7 @@ export function createTmdbDetailsHandler(fetcher: typeof fetch = fetch) {
       pending.delete(key);
       // Geçici servis hataları bulunamadı diye önbelleğe alınmaz.
       if (result.status === 200 || result.status === 404 || result.status === 409) {
-        cache.delete(key); cache.set(key, { ...result, until: Date.now() + (result.status === 200 ? 86400000 : 300000) });
+        cache.delete(key); cache.set(key, { ...result, until: Date.now() + (input.trailers ? 300000 : result.status === 200 ? 86400000 : 300000) });
         if (cache.size > 1500) cache.delete(cache.keys().next().value!);
       }
     }
