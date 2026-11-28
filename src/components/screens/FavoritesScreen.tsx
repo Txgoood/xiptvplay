@@ -5,7 +5,7 @@ import React, {useState} from 'react';
 import {readCatalogPreferences,saveCatalogPreferences,VIEW_OPTIONS,type CatalogView} from '../../services/catalogDiscovery';
 import { MovieCollectionBadge } from '../MovieCollectionBadge';
 import { MediaItem } from '../../types';
-import { Heart, Play } from 'lucide-react';
+import { Heart, Play, Trash2 } from 'lucide-react';
 
 interface FavoritesScreenProps {
   favorites: MediaItem[];
@@ -45,7 +45,7 @@ export const FavoritesScreen: React.FC<FavoritesScreenProps> = ({
         </span>
       </div>
 
-      {onOpenCategory&&categories.length>0&&<section className="tv-favorite-categories rounded-xl bg-[#1c1b1d] p-3"><h3 className="font-bold mb-2">Favori kategoriler</h3>{categories.map(row=><div key={JSON.stringify(row)} className="flex gap-2 mb-2"><button className="flex-1 text-left bg-white/5 rounded-lg p-3" onClick={()=>onOpenCategory(row)}>{row.name} · {row.tab==='live'?'Canlı TV':row.tab==='movie'?'Film':row.tab==='series'?'Dizi':'Tümü'}</button><button className="p-3 text-[#ffb4ab]" onClick={()=>setCategories(toggleCategoryFavorite(profileId,row))} aria-label="Kategoriyi kaldır"><Heart size={16} fill="currentColor"/></button></div>)}</section>}
+      {onOpenCategory&&categories.length>0&&<section className="tv-favorite-categories rounded-xl bg-[#1c1b1d] p-3"><h3 className="font-bold mb-2">Favori kategoriler</h3>{categories.map(row=><div key={JSON.stringify(row)} className="flex gap-2 mb-2"><button className="flex-1 text-left bg-white/5 rounded-lg p-3" onClick={()=>onOpenCategory(row)}>{row.name} · {row.tab==='live'?'Canlı TV':row.tab==='movie'?'Film':row.tab==='series'?'Dizi':'Tümü'}</button><button className="p-3 text-[#ffb4ab]" onClick={()=>setCategories(toggleCategoryFavorite(profileId,row))} aria-label={`${row.name} kategorisini favorilerden çıkar`} title="Favorilerden çıkar"><Trash2 size={18}/><span className="ml-1 text-xs">Kaldır</span></button></div>)}</section>}
       <div className="tv-management-tabs flex gap-2">{[['all','Tümü'],['live','Canlı TV'],['movie','Film'],['series','Dizi']].map(([value,label])=><button key={value} onClick={()=>setKind(value)} aria-pressed={kind===value} className={kind===value?'p-2 rounded-lg bg-[#0566d9]':'p-2 rounded-lg bg-white/10'}>{label}</button>)}</div>
       <label className="self-end text-xs text-[#b9cacb]">Görünüm <select aria-label="Favori görünümü" value={view} onChange={e=>{const value=e.target.value as CatalogView;setView(value);saveCatalogPreferences(profileId+'_favorites',{sort:'added-desc',view:value});}} className="min-h-11 rounded-xl bg-[#28282b] p-2">{VIEW_OPTIONS.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
       {filtered.length === 0 ? (

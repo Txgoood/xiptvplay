@@ -1,4 +1,4 @@
-import {readCategoryFavorites,toggleCategoryFavorite} from '../../services/categoryFavorites';
+import {readCategoryFavorites,toggleCategoryFavorite,readNormalCatalogSession,type CategoryFavorite} from '../../services/categoryFavorites';
 import { isTvMode } from '../../services/tvNavigation';
 import { createContentFilter } from '../../services/smartTrFilter';
 import { CatalogPoster } from '../CatalogPoster';
@@ -28,6 +28,8 @@ import {
 } from 'lucide-react';
 
 interface CatalogScreenProps {
+  categoryShortcut?: CategoryFavorite|null;
+  onExitShortcut?: ()=>void;
   tvTabRequest?: {tab:'all'|'live'|'movie'|'series';seq:number}|null;
   onTvTabChange?: (tab:'all'|'live'|'movie'|'series')=>void;
   catalog: MediaItem[];
@@ -53,6 +55,8 @@ interface CatalogScreenProps {
 const PAGE_CHUNK = 60;
 
 export const CatalogScreen: React.FC<CatalogScreenProps> = ({
+  categoryShortcut,
+  onExitShortcut,
   tvTabRequest,
   onTvTabChange,
   catalog,
@@ -77,7 +81,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
   const gridStart = React.useRef<HTMLDivElement>(null);
   const [decisionOpen, setDecisionOpen] = useState(false);
   const sessionKey = 'xiptv_catalog_session_' + profileId + '_' + (activePlaylist?.id || 'all');
-  const [session] = useState(() => { try { return JSON.parse(sessionStorage.getItem(sessionKey) || '{}'); } catch { return {}; } });
+  const [session] = useState(() => categoryShortcut ? {tab:categoryShortcut.tab,category:categoryShortcut.name,search:''} : readNormalCatalogSession(sessionStorage,sessionKey));
   const [activeTab, setActiveTab] = useState<'all' | 'live' | 'movie' | 'series'>(session.tab || (isTvMode() ? 'live' : 'all'));
   const [selectedCategory, setSelectedCategory] = useState<string>(session.category || 'Tümü');
   const [searchQuery, setSearchQuery] = useState(session.search || '');
@@ -85,8 +89,8 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
   useEffect(()=>{if(!tvSearchEditing)return;const close=(e:Event)=>{e.stopImmediatePropagation();setTvSearchEditing(false);};window.addEventListener('xiptv-tv-back',close,true);return()=>window.removeEventListener('xiptv-tv-back',close,true);},[tvSearchEditing]);
   const deferredQuery = useDeferredValue(searchQuery);
   const searchIndex = useMemo(() => new Map(catalog.map(item => [item.id, normalizeSearch(item.title + ' ' + item.category)])), [catalog]);
-  useEffect(() => { try { sessionStorage.setItem(sessionKey,JSON.stringify({tab:activeTab,category:selectedCategory,search:searchQuery})); } catch {} },[sessionKey,activeTab,selectedCategory,searchQuery]);
-  React.useLayoutEffect(() => { const y=Number(sessionStorage.getItem(sessionKey+'_scroll')||0); const frame=requestAnimationFrame(()=>window.scrollTo(0,y)); const save=()=>{try{sessionStorage.setItem(sessionKey+'_scroll',String(window.scrollY));}catch{}};window.addEventListener('scroll',save,{passive:true});return()=>{cancelAnimationFrame(frame);window.removeEventListener('scroll',save);}; },[sessionKey]);
+  useEffect(() => { if(categoryShortcut)return; try { sessionStorage.setItem(sessionKey,JSON.stringify({tab:activeTab,category:selectedCategory,search:searchQuery})); } catch {} },[sessionKey,activeTab,selectedCategory,searchQuery,categoryShortcut]);
+  React.useLayoutEffect(() => { if(categoryShortcut){window.scrollTo(0,0);return;} const y=Number(sessionStorage.getItem(sessionKey+'_scroll')||0); const frame=requestAnimationFrame(()=>window.scrollTo(0,y)); const save=()=>{try{sessionStorage.setItem(sessionKey+'_scroll',String(window.scrollY));}catch{}};window.addEventListener('scroll',save,{passive:true});return()=>{cancelAnimationFrame(frame);window.removeEventListener('scroll',save);}; },[sessionKey,categoryShortcut]);
   const [visibleCount, setVisibleCount] = useState<number>(PAGE_CHUNK);
   const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
   const [categorySearch, setCategorySearch] = useState('');
@@ -243,6 +247,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
 
   return (
     <div data-catalog-tab={activeTab} className="flex flex-col w-full max-w-none mx-auto px-3 sm:px-4 lg:px-6 pt-2 pb-28 gap-3.5 select-none">
+      {categoryShortcut&&<div className="flex items-center gap-3 rounded-xl bg-[#201f21] p-3"><button type="button" onClick={onExitShortcut} className="rounded-lg bg-[#0566d9] px-4 py-2">← Favorilere dön</button><strong>{categoryShortcut.name}</strong></div>}
       {/* Search Input Bar */}
       <div className="xiptv-catalog-search relative flex items-center rounded-2xl bg-[#1c1b1d] border border-white/5 focus-within:border-[#00f0ff]/40 shadow-md">
         <div className="absolute left-3.5 flex items-center pointer-events-none text-[#b9cacb]">
@@ -272,7 +277,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
         )}
       </div>
 
-      {continueWatching.length > 0 && (
+      {!categoryShortcut && continueWatching.length > 0 && (
         <section className="rounded-2xl bg-[#1d272b] border border-[#00f0ff]/20 p-3">
           <h2 className="font-bold text-sm text-[#00f0ff] mb-2">▶ İzlemeye Devam Et</h2>
           <div className="flex gap-3 overflow-x-auto pb-1">
@@ -289,7 +294,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
         </section>
       )}
       {/* Media Type Tabs with Real Server Totals */}
-      <div className={`catalog-type-tabs flex items-center gap-1.5 p-1 rounded-full bg-[#1c1b1d] border border-white/5 ${isTvMode()&&!isChildMode?"tv-catalog-tabs-replaced":""}`}>
+      <div hidden={!!categoryShortcut} style={categoryShortcut?{display:'none'}:undefined} className={`catalog-type-tabs flex items-center gap-1.5 p-1 rounded-full bg-[#1c1b1d] border border-white/5 ${isTvMode()&&!isChildMode?"tv-catalog-tabs-replaced":""}`}>
         <button
           onClick={() => handleTabChange('all')}
           className={`flex-1 py-1.5 px-2 rounded-full font-headline text-xs font-bold transition-all cursor-pointer truncate ${
@@ -359,7 +364,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
 
       {isTvMode()&&<p className="tv-catalog-hint">OK: Aç · Uzun OK: Seçenekler</p>}
       {/* Kategori çipleri ve tüm alt kategorileri açan menü */}
-      {categoriesForTab.length > 0 && (
+      {!categoryShortcut && categoriesForTab.length > 0 && (
         <div className="flex items-center gap-2 min-w-0">
           <div data-tv-category-row="true" className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
             {categoriesForTab.map((cat) => (
@@ -449,10 +454,10 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
             Kataloğu Tekrar İndir
           </button>}
           <button
-            onClick={onBackToPlaylists}
+            onClick={categoryShortcut?onExitShortcut:onBackToPlaylists}
             className="px-4 py-2 rounded-full bg-[#00f0ff] text-[#00363a] font-headline text-xs font-bold shadow-[0_0_10px_rgba(0,240,255,0.4)] cursor-pointer active:scale-95"
           >
-            Playlistlere Geri Dön
+            {categoryShortcut?'Favorilere dön':'Playlistlere Geri Dön'}
           </button>
         </div>
       ) : filteredItems.length === 0 ? (
@@ -463,7 +468,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
           </span>
           <button
             onClick={() => {
-              setSelectedCategory('Tümü');
+              if(!categoryShortcut)setSelectedCategory('Tümü');
               setSearchQuery('');
             }}
             className="mt-2 text-xs text-[#00f0ff] hover:underline cursor-pointer"

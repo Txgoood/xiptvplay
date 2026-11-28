@@ -1,3 +1,4 @@
+import type {CategoryFavorite} from './services/categoryFavorites';
 import {detectInterfaceMode} from './services/interfaceMode';
 import { createContentFilter } from './services/smartTrFilter';
 import { isTvMode } from './services/tvNavigation';
@@ -42,6 +43,7 @@ import { DownloadNotifications } from './services/downloadNotifications';
 if (Capacitor.getPlatform() === 'android') StorageService.prepareEmptyPlaylistInstall();
 
 export default function App() {
+  const [categoryShortcut,setCategoryShortcut]=useState<CategoryFavorite|null>(null);
   const [tvTabRequest,setTvTabRequest]=useState<{tab:'all'|'live'|'movie'|'series';seq:number}|null>(null);
   const [tvActiveTab,setTvActiveTab]=useState<'all'|'live'|'movie'|'series'>('live');
   useEffect(()=>{
@@ -57,6 +59,7 @@ export default function App() {
     const id=DeviceProfileAccess.startup(config);
     return config?.profiles.find(p=>p.id===id)?.kind==='child'||(isTvMode()&&StorageService.getPlaylists().length>0)?'catalog':'playlists';
   });
+  useEffect(()=>{if(currentScreen!=='catalog')setCategoryShortcut(null);},[currentScreen]);
   const tvRecovery = useRef<ScreenType|null>(null);
   const tvStartupChecked = useRef(new Set<string>());
   const tvHistory = useRef<ScreenType[]>([]);
@@ -726,6 +729,7 @@ export default function App() {
 
   // Katalog ekranına güvenli geçiş: playlist yoksa ekle, hiç playlist yoksa listeye yönlendir
   const handleNavigateToCatalog = () => {
+    setCategoryShortcut(null);
     if (activePlaylist) {
       setCurrentScreen('catalog');
     } else if (playlists.length > 0) {
@@ -739,6 +743,7 @@ export default function App() {
 
   // Open Playlist in Catalog
   const handleSelectPlaylist = (playlist: Playlist) => {
+    setCategoryShortcut(null);
     setActivePlaylist(playlist);
     // The active catalog may be richer than the synchronous storage cache.
     // Selecting a favorite within the same playlist must never overwrite it.
@@ -1353,6 +1358,7 @@ export default function App() {
       if (selectedSeriesItem) { setSelectedSeriesItem(null); setCatalogTargetSeason(undefined); setFollowEpisode(undefined); return; }
       if (isAddModalOpen) { setIsAddModalOpen(false); return; }
       if (appMode !== 'app') { setAppMode('app'); return; }
+      if(categoryShortcut){setCategoryShortcut(null);tvReturning.current=true;setCurrentScreen('favorites');return;}
       const previous = tvHistory.current.pop();
       if (previous && previous !== currentScreen && (!isChildProfile || ['catalog','history'].includes(previous))) {
         tvReturning.current = true; setCurrentScreen(previous); return;
@@ -1468,8 +1474,10 @@ export default function App() {
 
             {currentScreen === 'catalog' && (
               <CatalogScreen
-                key={historyProfileId+'_'+(activePlaylist?.id||'all')}
-                tvTabRequest={isTvMode()?tvTabRequest:null}
+                key={historyProfileId+'_'+(activePlaylist?.id||'all')+'_'+(categoryShortcut?JSON.stringify(categoryShortcut):'normal')}
+                categoryShortcut={categoryShortcut}
+                onExitShortcut={()=>{setCategoryShortcut(null);setCurrentScreen('favorites');}}
+                tvTabRequest={isTvMode()&&!categoryShortcut?tvTabRequest:null}
                 onTvTabChange={setTvActiveTab}
                 profileId={historyProfileId}
                 watchHistory={watchHistory}
@@ -1528,8 +1536,8 @@ export default function App() {
                   }
                 }}
                 onRemoveFavorite={handleToggleFavorite}
-                onOpenCategory={row=>{setTvTabRequest(null);const target=playlists.find(p=>p.id===row.playlistId);if(!target){showToast('Playlist bulunamadı.');return;}try{sessionStorage.setItem('xiptv_catalog_session_'+historyProfileId+'_'+target.id,JSON.stringify({tab:row.tab,category:row.name,search:''}));sessionStorage.removeItem('xiptv_catalog_session_'+historyProfileId+'_'+target.id+'_scroll');}catch{}handleSelectPlaylist(target);}}
-                 onOpenCatalog={() => setCurrentScreen('catalog')}
+                onOpenCategory={row=>{setTvTabRequest(null);const target=playlists.find(p=>p.id===row.playlistId);if(!target){showToast('Playlist bulunamadı.');return;}handleSelectPlaylist(target);setCategoryShortcut(row);}}
+                 onOpenCatalog={handleNavigateToCatalog}
               />
             )}
 
