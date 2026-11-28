@@ -5,7 +5,7 @@ interface Props<T>{items:T[];view:CatalogView;render:(item:T)=>React.ReactNode;g
 // Kaydırma konumu korunurken DOM sayısı katalog uzunluğundan bağımsız kalır.
 export function VirtualCatalogGrid<T>({items,view,render,getKey}:Props<T>) {
  const tv=isTvMode();
- const overscan=tv?2:3;
+ const overscan=tv?4:3;
  const container=useRef<HTMLDivElement>(null),probe=useRef<HTMLDivElement>(null);
  const [layout,setLayout]=useState({columns:1,rowHeight:420,gap:14,start:0,end:12});
  useLayoutEffect(()=>{
@@ -16,8 +16,11 @@ export function VirtualCatalogGrid<T>({items,view,render,getKey}:Props<T>) {
    const height=probe.current?.getBoundingClientRect().height||420,rowHeight=height+gap;
    const relative=-root.getBoundingClientRect().top;
    const count=Math.ceil(items.length/columns);
-   const start=Math.max(0,Math.min(Math.max(0,count-1),Math.floor(relative/rowHeight)-overscan));
-   const end=Math.min(count,Math.max(start+1,Math.ceil((relative+window.innerHeight)/rowHeight)+overscan));
+   let start=Math.max(0,Math.min(Math.max(0,count-1),Math.floor(relative/rowHeight)-overscan));
+   let end=Math.min(count,Math.max(start+1,Math.ceil((relative+window.innerHeight)/rowHeight)+overscan));
+   const focused=root.contains(document.activeElement)?document.activeElement?.closest<HTMLElement>('[data-grid-index]'):null;
+   const focusIndex=Number(focused?.dataset.gridIndex);
+   if(tv&&focused&&Number.isFinite(focusIndex)){const row=Math.floor(focusIndex/columns);if(row>=start-2&&row<=end+2){start=Math.min(start,row);end=Math.max(end,row+1);}}
    setLayout(old=>old.columns===columns&&Math.abs(old.rowHeight-rowHeight)<1&&old.start===start&&old.end===end&&old.gap===gap?old:{columns,rowHeight,gap,start,end});
   };
   const schedule=()=>{if(!frame)frame=requestAnimationFrame(measure);};

@@ -1334,7 +1334,7 @@ export default function App() {
   },[childVisibleCatalog,activeFavoriteItems]);
   const trFilterKey = JSON.stringify(StorageService.getSettings());
   const trFilter = useMemo(() => createContentFilter(JSON.parse(trFilterKey)), [trFilterKey]);
-  const continueWatching = useMemo(()=>watchHistory.filter(e=>trFilter(e.media)&&e.media.type!=='live'&&e.durationSeconds>0&&e.positionSeconds>0&&!e.completed&&(!isChildProfile||FamilyProfilesService.allows(activeFamilyProfile,e.media as MediaItem))),[watchHistory,isChildProfile,activeFamilyProfile,trFilter]);
+  const continueWatching = useMemo(()=>watchHistory.filter(e=>trFilter(e.media)&&(e.media.type==='live'||!e.completed)&&(!isChildProfile||FamilyProfilesService.allows(activeFamilyProfile,e.media as MediaItem))),[watchHistory,isChildProfile,activeFamilyProfile,trFilter]);
   const [followEpisode,setFollowEpisode]=useState<number|undefined>();
   const allFavoritesList = useMemo(() => {
     return activeFavoriteItems.filter(item => trFilter(item) && (!isChildProfile || FamilyProfilesService.allows(activeFamilyProfile, item)));

@@ -35,6 +35,7 @@ export function installTvNavigation() {
     if(!grid||gridScope(grid)!==remembered.scope)return false;
     const tile=Array.from(grid.querySelectorAll<HTMLElement>('[data-media-id]')).find(x=>x.dataset.mediaId===remembered?.id)?.querySelector<HTMLElement>('[data-tv-poster]');
     if(tile){focus(tile);return true;}
+    const index=Math.min(Number(grid.dataset.total)-1,remembered.index);if(index>=0){requestTile(grid,index);return true;}
     return false;
   };
   const requestTile=(grid:HTMLElement,index:number)=>{
@@ -47,7 +48,7 @@ export function installTvNavigation() {
       if(!grid.isConnected||last){pending=null;return;}
       const target=findTile(grid,index);
       if(target){pending=null;focus(target);return;}
-      if(++pending.attempts<20)requestAnimationFrame(retry);else pending=null;
+      if(++pending.attempts<60)requestAnimationFrame(retry);else {pending=null;const fallback=grid.querySelector<HTMLElement>('[data-tv-poster]');if(fallback)focus(fallback);}
     };
     requestAnimationFrame(retry);
   };
@@ -70,7 +71,7 @@ export function installTvNavigation() {
     }
   }
   let frame=0;
-  const observer=new MutationObserver(()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;reconcile();});});
+  const observer=new MutationObserver(()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;reconcile();if(!last&&!pending&&document.activeElement===document.body)restoreTile();});});
   observer.observe(document.body,{childList:true,subtree:true});
   document.addEventListener('focusin',e=>{
     const m=modal();if(m&&e.target instanceof Node&&!m.contains(e.target)) {focus(targets(m)[0]);return;}
@@ -97,7 +98,8 @@ export function installTvNavigation() {
         if(next!==index&&next>=0&&next<total){e.preventDefault();e.stopImmediatePropagation();requestTile(grid,next);return;}
         if(e.key!=='ArrowUp'||index>=columns){e.preventDefault();e.stopImmediatePropagation();return;}
       }
-      if(!pending&&active===document.body&&restoreTile()){e.preventDefault();e.stopImmediatePropagation();return;}
+      if(pending&&(!active||active===document.body||!active.isConnected)){e.preventDefault();e.stopImmediatePropagation();return;}
+      if(!pending&&(!active||active===document.body||!active.isConnected)&&restoreTile()){e.preventDefault();e.stopImmediatePropagation();return;}
     }
     const root=last||document;
     const active=document.activeElement as HTMLElement;

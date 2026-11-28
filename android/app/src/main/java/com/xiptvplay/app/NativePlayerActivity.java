@@ -657,14 +657,14 @@ public class NativePlayerActivity extends Activity {
         long duration = Math.max(0L, player.getDuration());
         getSharedPreferences("playback_progress", MODE_PRIVATE).edit()
             .putLong(progressPreferenceKey, position).apply();
-        if (duration > 0 && player.getPlaybackState() != Player.STATE_IDLE) {
+        if (player.getPlaybackState() != Player.STATE_IDLE && (isLive || position > 0 || duration > 0)) {
             JSONObject entry = new JSONObject();
             try {
-                entry.put("index", historyIndex);
+                entry.put("index", isLive ? liveIndex : historyIndex);
                 entry.put("positionMs", position);
                 entry.put("durationMs", duration);
                 entry.put("completed", player.getPlaybackState() == Player.STATE_ENDED);
-                history.put(historyIndex, entry);
+                history.put(isLive ? liveIndex : historyIndex, entry);
             } catch (org.json.JSONException ignored) {
                 // Oynatma konumu cihazda ayrıca saklanır.
             }
@@ -806,6 +806,7 @@ public class NativePlayerActivity extends Activity {
         if(entry==null)return;
         String url=entry.optString("streamUrl"), title=entry.optString("title","Canlı TV");
         if(url.isEmpty())return;
+        savePlaybackPosition();
         liveIndex=index;currentUrl=url;
         progressPreferenceKey="native_player_position_"+Integer.toHexString(url.hashCode());
         player.setMediaItem(new MediaItem.Builder().setUri(Uri.parse(url)).setMediaId(title).build());

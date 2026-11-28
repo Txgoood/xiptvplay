@@ -299,17 +299,17 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
         )}
       </div>
 
-      {!categoryShortcut && continueWatching.length > 0 && (
+      {!categoryShortcut && continueWatching.some(entry=>activeTab==='all'||entry.media.type===activeTab) && (
         <section className="rounded-2xl bg-[#1d272b] border border-[#00f0ff]/20 p-3">
           <h2 className="font-bold text-sm text-[#00f0ff] mb-2">▶ İzlemeye Devam Et</h2>
           <div className="flex gap-3 overflow-x-auto pb-1">
-            {continueWatching.slice(0, 12).map(entry => (
+            {continueWatching.filter(entry=>activeTab==='all'||entry.media.type===activeTab).slice(0, 40).map(entry => (
               <button key={entry.id} className="w-32 shrink-0 text-left" onClick={() => onResumeHistory(entry.media)}>
                 <div className="relative"><img src={entry.media.poster} alt="" className="w-full h-20 rounded-lg object-cover bg-[#29292c]"/>{entry.media.type === 'movie' && <MovieCollectionBadge media={entry.media as MediaItem}/>}</div>
                 <span className="text-xs font-bold line-clamp-2 mt-1">{entry.media.title}</span>
-                <div className="h-1.5 mt-2 rounded-full bg-white/10 overflow-hidden">
+                {entry.media.type==='live'?<span className="block text-xs text-[#00f0ff] mt-2">Canlı yayın</span>:entry.durationSeconds>0?<div className="h-1.5 mt-2 rounded-full bg-white/10 overflow-hidden">
                   <div className="h-full bg-[#00f0ff]" style={{width: Math.min(100, Math.max(0, 100 * entry.positionSeconds / entry.durationSeconds))+'%'}} />
-                </div>
+                </div>:<span className="block text-xs text-[#b9cacb] mt-2">İzlemeye devam et</span>}
               </button>
             ))}
           </div>

@@ -386,12 +386,13 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     })
       .then((result) => {
         for (const checkpoint of result?.history || []) {
-          const watched = checkpoint.index === 0 ? initialMedia : episodeQueue[checkpoint.index - 1]?.media;
+          const liveEntry=media.type==='live'?liveData.nativeLiveQueue?.[checkpoint.index]:undefined;
+          const watched = media.type==='live'?(liveEntry?{...initialMedia,...liveEntry}:initialMedia):checkpoint.index === 0 ? initialMedia : episodeQueue[checkpoint.index - 1]?.media;
           if (!watched) continue;
           const position = checkpoint.positionMs / 1000;
           const duration = checkpoint.durationMs / 1000;
-          rememberPlayedDuration(watched, duration);
-          onProgress?.(watched, position, duration, checkpoint.completed);
+          if(watched.type!=='live')rememberPlayedDuration(watched, duration);
+          onProgress?.(watched, watched.type==='live'?0:position, watched.type==='live'?0:duration, watched.type==='live'?false:checkpoint.completed);
         }
         if (result?.returnedToInline && result.sameMedia) {
           pendingPositionRef.current = Math.max(0, Number(result.positionMs || 0) / 1000);
@@ -628,9 +629,9 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     if (!onProgress || !media || media.type === 'live' || fallbackStage === 'sample' ||
         !video || video.ended || pendingPositionRef.current > 0 ||
         !Number.isFinite(video.currentTime) || video.currentTime <= 0 ||
-        !Number.isFinite(video.duration) || video.duration <= 0) return;
+        false) return;
     lastHistorySaveRef.current = Date.now();
-    onProgress(media, video.currentTime, video.duration);
+    onProgress(media, video.currentTime, Number.isFinite(video.duration)?video.duration:0);
   }, [fallbackStage, media, onProgress]);
 
   useEffect(() => {
