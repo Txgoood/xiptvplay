@@ -1345,7 +1345,8 @@ export default function App() {
 
   useEffect(() => {
     if (!isTvMode() && detectInterfaceMode()!=='tv') return;
-    const back = () => {
+    const back = (event: Event) => {
+      if(event.defaultPrevented)return;
       if (activePlayerMedia) { setActivePlayerMedia(null); return; }
       if (isSearchOpen) { setIsSearchOpen(false); return; }
       if (familyDialogMode) { setFamilyDialogMode(null); return; }

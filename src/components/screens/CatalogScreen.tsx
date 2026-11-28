@@ -86,7 +86,6 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<string>(session.category || 'Tümü');
   const [searchQuery, setSearchQuery] = useState(session.search || '');
   const [tvSearchEditing,setTvSearchEditing]=useState(false);
-  useEffect(()=>{if(!tvSearchEditing)return;const close=(e:Event)=>{e.stopImmediatePropagation();setTvSearchEditing(false);};window.addEventListener('xiptv-tv-back',close,true);return()=>window.removeEventListener('xiptv-tv-back',close,true);},[tvSearchEditing]);
   const deferredQuery = useDeferredValue(searchQuery);
   const searchIndex = useMemo(() => new Map(catalog.map(item => [item.id, normalizeSearch(item.title + ' ' + item.category)])), [catalog]);
   useEffect(() => { if(categoryShortcut)return; try { sessionStorage.setItem(sessionKey,JSON.stringify({tab:activeTab,category:selectedCategory,search:searchQuery})); } catch {} },[sessionKey,activeTab,selectedCategory,searchQuery,categoryShortcut]);
@@ -103,12 +102,35 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
   const [openTools, setOpenTools] = useState<'sort' | 'view' | null>(null);
   useEffect(() => { setPreferences(readCatalogPreferences(profileId, activeTab)); setOpenTools(null); }, [profileId, activeTab]);
   useEffect(() => { setVisibleCount(PAGE_CHUNK); }, [catalog, preferences.sort, preferences.view]);
+  const dialogOrigin = React.useRef<HTMLElement|null>(null);
+  const rememberOrigin = (element: HTMLElement) => { dialogOrigin.current = element; };
+  const restoreOrigin = () => {
+    const origin = dialogOrigin.current;
+    requestAnimationFrame(() => { if(origin?.isConnected) origin.focus({preventScroll:true}); });
+  };
   useEffect(() => {
-    if (!openTools) return;
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpenTools(null); };
-    window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
-  }, [openTools]);
+    if (!openTools && !isCategoryMenuOpen && !tvSearchEditing && !decisionOpen) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (tvSearchEditing) setTvSearchEditing(false);
+      else if (decisionOpen) setDecisionOpen(false);
+      else if (openTools) setOpenTools(null);
+      else if (categorySearchOpen || categorySortOpen) {
+        setCategorySearchOpen(false); setCategorySortOpen(false); setCategorySearch('');
+        requestAnimationFrame(()=>document.querySelector<HTMLElement>('[aria-label="Alt kategoriler"] [aria-label="Alt kategori ara"]')?.focus({preventScroll:true}));
+        return;
+      } else setIsCategoryMenuOpen(false);
+      restoreOrigin();
+    };
+    window.addEventListener('xiptv-tv-back', close, true);
+    window.addEventListener('keydown', close, true);
+    return () => {
+      window.removeEventListener('xiptv-tv-back', close, true);
+      window.removeEventListener('keydown', close, true);
+    };
+  }, [openTools,isCategoryMenuOpen,tvSearchEditing,decisionOpen,categorySearchOpen,categorySortOpen]);
   const updatePreferences = (patch: Partial<CatalogPreferences>) => {
     const next = { ...preferences, ...patch };
     setPreferences(next); saveCatalogPreferences(profileId, next, activeTab); setOpenTools(null);
@@ -253,7 +275,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
         <div className="absolute left-3.5 flex items-center pointer-events-none text-[#b9cacb]">
           <Search className="w-4 h-4 text-[#b9cacb]" />
         </div>
-        {isTvMode() ? <button type="button" onClick={() => setTvSearchEditing(true)} className="w-full text-left pl-11 pr-10 py-3 text-sm text-[#e5e1e4]">{searchQuery || "Kanal, film veya dizi ara · OK"}</button> : <input
+        {isTvMode() ? <button type="button" onClick={event => {rememberOrigin(event.currentTarget);setTvSearchEditing(true);}} className="w-full text-left pl-11 pr-10 py-3 text-sm text-[#e5e1e4]">{searchQuery || "Kanal, film veya dizi ara · OK"}</button> : <input
           className="w-full bg-transparent pl-11 pr-10 py-3 text-[14px] text-[#e5e1e4] placeholder:text-[#849495] focus:outline-none"
           placeholder="Gerçek Kanal, Film veya Dizi Ara..."
           type="text"
@@ -338,7 +360,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
       </div>
 
       {!isCatalogLoading && activeTab !== 'live' && !searchQuery.trim() && selectedCategory === 'Tümü' && <>
-        <button onClick={() => setDecisionOpen(true)} className="rounded-2xl border border-[#00f0ff]/35 p-4 bg-[#00f0ff]/5 text-left flex items-center gap-3 min-h-20" aria-label="Karar veremiyorum">
+        <button onClick={event => {rememberOrigin(event.currentTarget);setDecisionOpen(true);}} className="rounded-2xl border border-[#00f0ff]/35 p-4 bg-[#00f0ff]/5 text-left flex items-center gap-3 min-h-20" aria-label="Karar veremiyorum">
           <Dices size={28} className="text-[#00f0ff] shrink-0"/><span><span className="block font-bold text-[#00f0ff]">Bu akşam ne izlesek?</span><span className="block text-xs text-[#b9cacb] mt-1">Karar veremiyorum · Kataloğundan 3 seçenek</span></span>
         </button>
         <FollowingShelf profile={profileId} catalog={visibleCatalog} playlist={activePlaylist} onOpen={(item,season,episode) => onOpenFollowed ? onOpenFollowed(item,season,episode) : onOpenSeriesDetail(item)}/>
@@ -378,11 +400,11 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
               </button>
             ))}
           </div>
-          <button type="button" onClick={() => { setIsCategoryMenuOpen(true); setCategorySearch(''); setCategorySearchOpen(false);setCategorySortOpen(false); }} data-tv-category-tool="true" aria-label="Alt kategorileri listele" title="Alt kategorileri listele" className="shrink-0 w-10 h-10 rounded-xl bg-[#201f21] border border-white/10 text-[#00f0ff] flex items-center justify-center hover:bg-[#2a2a2c]">
+          <button type="button" onClick={event => { rememberOrigin(event.currentTarget); setIsCategoryMenuOpen(true); setCategorySearch(''); setCategorySearchOpen(false);setCategorySortOpen(false); }} data-tv-category-tool="true" aria-label="Alt kategorileri listele" title="Alt kategorileri listele" className="shrink-0 w-10 h-10 rounded-xl bg-[#201f21] border border-white/10 text-[#00f0ff] flex items-center justify-center hover:bg-[#2a2a2c]">
             <ListFilter className="w-5 h-5" />
           </button>
-          {sortable && <button type="button" onClick={() => setOpenTools(openTools === 'sort' ? null : 'sort')} data-tv-category-tool="true" aria-label="İçerikleri sırala" aria-expanded={openTools === 'sort'} title="İçerikleri sırala" className="shrink-0 min-h-10 px-2 rounded-xl bg-[#201f21] border border-[#00f0ff]/30 text-[#00f0ff] flex items-center gap-1.5 text-xs font-bold"><ArrowDownUp size={18}/><span className="hidden min-[400px]:inline">Sırala</span></button>}
-          <button type="button" onClick={() => setOpenTools(openTools === 'view' ? null : 'view')} data-tv-category-tool="true" aria-label="Katalog görünümü" aria-expanded={openTools === 'view'} title="Katalog görünümü" className="shrink-0 w-10 h-10 rounded-xl bg-[#201f21] border border-white/10 text-[#00f0ff] flex items-center justify-center"><LayoutGrid size={18}/></button>
+          {sortable && <button type="button" onClick={event => {rememberOrigin(event.currentTarget);setOpenTools(openTools === 'sort' ? null : 'sort');}} data-tv-category-tool="true" aria-label="İçerikleri sırala" aria-expanded={openTools === 'sort'} title="İçerikleri sırala" className="shrink-0 min-h-10 px-2 rounded-xl bg-[#201f21] border border-[#00f0ff]/30 text-[#00f0ff] flex items-center gap-1.5 text-xs font-bold"><ArrowDownUp size={18}/><span className="hidden min-[400px]:inline">Sırala</span></button>}
+          <button type="button" onClick={event => {rememberOrigin(event.currentTarget);setOpenTools(openTools === 'view' ? null : 'view');}} data-tv-category-tool="true" aria-label="Katalog görünümü" aria-expanded={openTools === 'view'} title="Katalog görünümü" className="shrink-0 w-10 h-10 rounded-xl bg-[#201f21] border border-white/10 text-[#00f0ff] flex items-center justify-center"><LayoutGrid size={18}/></button>
         </div>
       )}
       {sortable && <p className="text-[11px] text-[#849495] -mt-1" aria-live="polite">
