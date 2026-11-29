@@ -348,3 +348,11 @@ html[data-xiptv-theme=kids] .xiptv-brand-icon{background:#ffe050!important;color
 .tv-keyboard-panel{width:min(920px,96vw);max-height:95vh;overflow:auto;background:var(--theme-panel,#20242d);border:1px solid var(--theme-accent,#00f0ff);border-radius:var(--theme-radius,16px);padding:16px}
 .tv-keyboard-panel h2{font-size:18px;margin:0 0 8px}.tv-keyboard-preview{background:var(--theme-bg,#131315);padding:12px;border-radius:10px;min-height:48px;overflow-wrap:anywhere;max-height:90px;overflow:auto;font-size:20px}
 .tv-keyboard-row{display:flex;gap:6px;justify-content:center;margin-top:6px}.tv-keyboard-row button{flex:1;min-width:0;min-height:36px;padding:6px 3px;border-radius:var(--theme-radius,8px);background:#ffffff18;color:white;font-size:16px;border:1px solid #ffffff20}.tv-keyboard-row button:focus{background:var(--theme-accent,#00f0ff);color:var(--theme-ink,#00363a);outline:3px solid white;outline-offset:1px}
+
+/* Compact TV keyboard: preserve visibility of the source screen. */
+[data-tv-keyboard]{align-items:flex-end;justify-content:center;padding:0 2vw 1.5vh;background:transparent;pointer-events:none}
+[data-tv-keyboard] .tv-keyboard-panel{pointer-events:auto;width:min(880px,76vw);max-height:46vh;overflow:auto;padding:8px 12px;background:var(--theme-panel,#20242d);box-shadow:0 4px 20px #0008}
+[data-tv-keyboard] .tv-keyboard-panel h2{font-size:13px;margin:0 0 3px}
+[data-tv-keyboard] .tv-keyboard-preview{font-size:16px;min-height:26px;max-height:44px;padding:4px 8px}
+[data-tv-keyboard] .tv-keyboard-row{gap:4px;margin-top:4px}
+[data-tv-keyboard] .tv-keyboard-row button{min-height:27px;padding:3px 2px;font-size:14px;border-radius:6px}

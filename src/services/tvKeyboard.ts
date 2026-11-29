@@ -5,6 +5,7 @@ export function openTvKeyboard(field:TextField,originalMode:string|null){
  let draft=field.value,upper=false,english=false,symbols=false;
  const numeric=field.type==='number'||field.type==='tel'||originalMode==='numeric'||originalMode==='decimal';
  const secret=field.type==='password';
+ const address=field.type==='url'||originalMode==='url'||/url|m3u|http|sunucu|bağlantı|adres/i.test([field.placeholder,field.name,field.getAttribute('aria-label')].join(' '));
  const overlay=document.createElement('div');overlay.dataset.tvKeyboard='true';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','TV klavyesi');
  const panel=document.createElement('div');panel.className='tv-keyboard-panel';overlay.append(panel);
  const title=document.createElement('h2');title.textContent=field.getAttribute('aria-label')||field.placeholder||'Metin girişi';panel.append(title);
@@ -25,7 +26,7 @@ export function openTvKeyboard(field:TextField,originalMode:string|null){
    if(numeric){row(originalMode==='decimal'||field.type==='number'?['-','.']:['+','-'],append);}
    else if(symbols){row(Array.from('@._-/:?&=+'),append);row(Array.from('!#$%*()[]'),append);row(['{','}','<','>',';',',','"',"'",'\\','|','~'],append);}
    else{row(letters(english?'qwertyuiop':'qwertyuıopğü'),append);row(letters(english?'asdfghjkl':'asdfghjklşi'),append);row(letters(english?'zxcvbnm':'zxcvbnmöç'),append);}
-   if(!numeric){row(['⇧','TR/EN','!?#','Boşluk','⌫'],v=>{if(v==='Boşluk')append(' ');else if(v==='⌫'){draft=Array.from(draft).slice(0,-1).join('');update();}else{if(v==='⇧')upper=!upper;if(v==='TR/EN')english=!english;if(v==='!?#')symbols=!symbols;render();Array.from(rows.querySelectorAll('button')).find(b=>b.textContent===v)?.focus();}});if(!secret)row(['https://','http://','.com','.net'],append);}
+   if(!numeric){row(['⇧','TR/EN','!?#','Boşluk','⌫'],v=>{if(v==='Boşluk')append(' ');else if(v==='⌫'){draft=Array.from(draft).slice(0,-1).join('');update();}else{if(v==='⇧')upper=!upper;if(v==='TR/EN')english=!english;if(v==='!?#')symbols=!symbols;render();Array.from(rows.querySelectorAll('button')).find(b=>b.textContent===v)?.focus();}});if(!secret&&address)row(['https://','http://','.com','.net'],append);}
    else row(['⌫'],()=>{draft=draft.slice(0,-1);update();});
    row(['Temizle','Vazgeç','Tamam'],v=>{if(v==='Temizle'){draft='';update();}else close(v==='Tamam');});
  };
