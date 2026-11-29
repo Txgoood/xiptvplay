@@ -17,11 +17,11 @@ export function installTvNavigation() {
   window.addEventListener('keydown',e=>{
     if(!isTvMode())return;
     const field=document.activeElement;
-    if(e.key==='Enter'&&textField(field)&&!field.readOnly&&!field.disabled&&field!==editing){
+    if((e.key==='Enter'||e.key==='Accept'||e.key===' '||e.keyCode===23)&&textField(field)&&!field.readOnly&&!field.disabled&&field!==editing){
       e.preventDefault();e.stopImmediatePropagation();
       const mode=modes.get(field);editing=field;
       if(mode==null)field.removeAttribute('inputmode');else field.setAttribute('inputmode',mode);
-      field.focus();field.click();
+      field.blur(); editing=field; field.focus();field.click();
       const native=(window as Window & {XiptvKeyboard?:{show:()=>void}}).XiptvKeyboard;
       if(native)native.show();
       return;

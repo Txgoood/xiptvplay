@@ -1,3 +1,4 @@
+import {isTvMode} from '../../services/tvNavigation';
 import { ProfileAppearanceSettings, ProfileAvatar } from './ProfileAppearanceSettings';
 import React, { useMemo, useState } from 'react';
 import { LockKeyhole, ShieldCheck, UserRound, Baby, X, Settings2 } from 'lucide-react';
@@ -5,6 +6,11 @@ import type { MediaItem } from '../../types';
 import { ChildAge, FamilyConfiguration, FamilyProfile, FamilyProfilesService } from '../../services/familyProfiles';
 import { ChildAutoScanService } from '../../services/childAutoScan';
 
+function TvPinPad({value,onChange,label,busy=false}:{value:string;onChange:(v:string)=>void;label:string;busy?:boolean}){
+ return <div className="space-y-2" aria-label={label}>
+ <div role="status" aria-label={label+' · '+value.length+' rakam girildi'} className="rounded-xl bg-[#34363b] p-3 text-center text-2xl tracking-widest">{value.length?'●'.repeat(value.length):'○ ○ ○ ○'}</div>
+ <div className="grid grid-cols-3 gap-2">{['1','2','3','4','5','6','7','8','9','Sil','0','Temizle'].map(key=><button key={key} type="button" disabled={busy} className="rounded-lg bg-[#34363b] min-h-10 p-2 font-bold text-white" onClick={()=>onChange(key==='Sil'?value.slice(0,-1):key==='Temizle'?'':(value+key).slice(0,6))}>{key}</button>)}</div></div>;
+}
 interface Props {
   mode: 'setup' | 'choose' | 'manage';
   configuration: FamilyConfiguration | null;
@@ -171,9 +177,9 @@ export const FamilyProfilesModal: React.FC<Props> = ({
 
   if(mode==='manage' && configuration && !managementUnlocked)return (
     <div className="fixed inset-0 z-[300] bg-[#0b0c10] text-white flex items-center justify-center p-4">
-      <section className="w-full max-w-sm space-y-4 rounded-2xl bg-[#25252a] p-5" role="dialog" aria-label="Aile ayarlarını aç">
+      <section className="w-full max-w-sm max-h-[94dvh] overflow-y-auto space-y-4 rounded-2xl bg-[#25252a] p-5" role="dialog" aria-label="Aile ayarlarını aç">
         <h2>Aile ayarları · Yönetici PIN’i</h2>
-        <input aria-label="Yönetici PIN’i" type="password" inputMode="numeric" value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,6))} className="w-full bg-[#34363b] p-3 rounded-xl"/>
+        {isTvMode()?<TvPinPad value={pin} onChange={setPin} label="PIN" busy={busy}/>:<input aria-label="Yönetici PIN’i" type="password" inputMode="numeric" value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,'').slice(0,6))} className="w-full bg-[#34363b] p-3 rounded-xl"/>}
         {error&&<p role="alert">{error}</p>}
         <button disabled={busy} onClick={async()=>{setBusy(true);setError('');try{if(await FamilyProfilesService.verifyPin(pin,configuration)){setManagementUnlocked(true);setPin('');}else setError('PIN yanlış.');}catch(e:any){setError(e.message);}finally{setBusy(false);}}} className="w-full p-3 bg-cyan-400 text-black rounded-xl">Ayarları Aç</button>
         <button onClick={onClose} className="w-full p-3">Vazgeç</button>
@@ -195,8 +201,8 @@ export const FamilyProfilesModal: React.FC<Props> = ({
           <p className="text-sm text-[#b9cacb]">Mevcut playlist ve favorilerin Ana Profil'de kalır. Çocuk profili ilk açılışta boş ve kilitlidir; yalnızca senin izin verdiğin kategoriler gösterilir.</p>
           <label className="block text-sm">Çocuk profili adı<input value={childName} onChange={e => setChildName(e.target.value.slice(0, 32))} maxLength={32} className="block w-full mt-2 rounded-xl bg-[#2b2b30] p-3 outline-none"/></label>
           <label className="block text-sm">Çocuk için yaş sınırı<select value={age} onChange={e => setAge(Number(e.target.value) as ChildAge)} className="block w-full mt-2 rounded-xl bg-[#2b2b30] p-3">{ages.map(a => <option key={a} value={a}>{a}+ yaş</option>)}</select></label>
-          <label className="block text-sm">Ebeveyn PIN'i (4–6 rakam)<input aria-label="Ebeveyn PIN'i" type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} className="block w-full mt-2 rounded-xl bg-[#2b2b30] p-3"/></label>
-          <label className="block text-sm">PIN tekrar<input aria-label="PIN tekrar" type="password" inputMode="numeric" autoComplete="new-password" value={confirmPin} onChange={e => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))} className="block w-full mt-2 rounded-xl bg-[#2b2b30] p-3"/></label>
+          <label className="block text-sm">Ebeveyn PIN'i (4–6 rakam){isTvMode()?<TvPinPad value={pin} onChange={setPin} label="PIN" busy={busy}/>:<input aria-label="Ebeveyn PIN'i" type="password" inputMode="numeric" autoComplete="new-password" value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} className="block w-full mt-2 rounded-xl bg-[#2b2b30] p-3"/>}</label>
+          <label className="block text-sm">PIN tekrar{isTvMode()?<TvPinPad value={confirmPin} onChange={setConfirmPin} label="PIN tekrar" busy={busy}/>:<input aria-label="PIN tekrar" type="password" inputMode="numeric" autoComplete="new-password" value={confirmPin} onChange={e => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))} className="block w-full mt-2 rounded-xl bg-[#2b2b30] p-3"/>}</label>
           <button disabled={busy || pin.length < 4} onClick={() => void submitSetup()} className="w-full rounded-xl bg-[#00f0ff] text-[#00363a] p-3 font-bold disabled:opacity-40">Çocuk Profilini Oluştur</button>
         </>}
         {mode === 'choose' && <>
@@ -210,7 +216,7 @@ export const FamilyProfilesModal: React.FC<Props> = ({
             </button>)}
           </div>
           {selected?.kind === 'adult' && <div className="space-y-3">
-            <label className="block text-sm"><LockKeyhole className="inline w-4 h-4 mr-1"/> Ebeveyn PIN'i<input autoFocus type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={e => setPin(e.target.value.replace(/\D/g,'').slice(0,6))} onKeyDown={e => {if (e.key === 'Enter') void unlock();}} className="block mt-2 w-full bg-[#2b2b30] rounded-xl p-3" /></label>
+            <label className="block text-sm"><LockKeyhole className="inline w-4 h-4 mr-1"/> Ebeveyn PIN'i{isTvMode()?<TvPinPad value={pin} onChange={setPin} label="PIN" busy={busy}/>:<input autoFocus type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={e => setPin(e.target.value.replace(/\D/g,'').slice(0,6))} onKeyDown={e => {if (e.key === 'Enter') void unlock();}} className="block mt-2 w-full bg-[#2b2b30] rounded-xl p-3" />}</label>
             <button disabled={busy || !pin} onClick={() => void unlock()} className="w-full rounded-xl bg-[#00f0ff] text-[#00363a] p-3 font-bold disabled:opacity-40">Ana Profili Aç</button>
           </div>}
         </>}
@@ -242,7 +248,7 @@ export const FamilyProfilesModal: React.FC<Props> = ({
                 <option value="adult">Yetişkin</option><option value="child">Çocuk</option>
               </select>
               {newKind === 'adult' ? <label className="text-xs block">İsteğe bağlı profil PIN'i (boş bırakırsan yönetici PIN'i gerekir)
-                <input type="password" inputMode="numeric" value={newPin} onChange={e=>setNewPin(e.target.value.replace(/\D/g,'').slice(0,6))} className="w-full bg-[#34363b] rounded-lg p-2.5 mt-1"/>
+                {isTvMode()?<TvPinPad value={newPin} onChange={setNewPin} label="PIN" busy={busy}/>:<input type="password" inputMode="numeric" value={newPin} onChange={e=>setNewPin(e.target.value.replace(/\D/g,'').slice(0,6))} className="w-full bg-[#34363b] rounded-lg p-2.5 mt-1"/>}
               </label> : <>
                 <select aria-label="Çocuk yaş sınırı" value={newAge} onChange={e=>setNewAge(Number(e.target.value) as ChildAge)} className="w-full bg-[#34363b] rounded-lg p-2.5 text-sm">
                   {ages.map(a=><option key={a} value={a}>{a}+ yaş</option>)}
