@@ -18,6 +18,13 @@ export interface AutoChildScan {
 }
 
 const isTr = (name: string) => /^(?:[\[({]\s*)?TR(?:$|[^A-Za-z0-9])/i.test(name.trim());
+export const isTurkishChildCatalogItem=(item:MediaItem)=>isTr(item.category||'')||(item.type==='live'&&isTr(item.title||''));
+const normalizeChannel=(title:string)=>title.toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i').replace(/^\s*tr\s*[:|\-]\s*/,'').replace(/\((?:turkiye|turkey|tr)\)/g,'').replace(/\b(?:hd|fhd|uhd|sd|4k|1080p|720p)\b/g,'').replace(/[^a-z0-9]/g,'');
+const trustedChannelAge:Record<string,number>={trtcocuk:3,minikacocuk:3,cartoonito:3,disneyjr:3,disneyjunior:3,nickjr:3,babytv:3,minikago:7,cartoonnetwork:7,nickelodeon:7,davinci:7,smartcocuk:7};
+export function isTrustedChildChannel(item:MediaItem,age:ChildAge):boolean{
+ if(item.type!=='live'||!isTurkishChildCatalogItem(item)||isSensitiveCategory(item.category||''))return false;
+ const key=normalizeChannel(item.title||'');return Object.prototype.hasOwnProperty.call(trustedChannelAge,key)&&trustedChannelAge[key]<=age;
+}
 const isChildCategory = (name: string) => /(?:^|[^a-zğüşöçı0-9])(çocuk|cocuk|kids?|junior|baby|çizgi|cizgi|cartoon|animasyon|animation)(?:$|[^a-zğüşöçı0-9])/i.test(name);
 const isSensitiveCategory = (name: string) => /(?:xxx|adult|18\s*\+|erotik|erotic|porn|porno|korku|horror|aksiyon|action|savaş|war|suç|crime)/i.test(name);
 
@@ -37,11 +44,11 @@ export class ChildAutoScanService {
       checkedMovies: 0, acceptedMovies: 0, unknownMovies: 0, unscannedMovies: 0,
       suggestedChannelCount: 0, scannedChannels: 0, rejectedChannels: 0, failedMovies: 0,
     };
-    const allTr = items.filter(item => isTr(item.category || '') && (!scopeCategoryKey || FamilyProfilesService.categoryKey(item) === scopeCategoryKey));
+    const allTr = items.filter(item => isTurkishChildCatalogItem(item) && (!scopeCategoryKey || FamilyProfilesService.categoryKey(item) === scopeCategoryKey));
     const live = allTr.filter(item => item.type === 'live');
     result.scannedChannels = live.length;
-    const trustedChannels = live.filter(item => isChildCategory(item.category || '') && !isSensitiveCategory(item.category || ''));
-    result.suggestedCategoryKeys = [...new Set(trustedChannels.map(FamilyProfilesService.categoryKey))];
+    const trustedChannels = live.filter(item => isTrustedChildChannel(item,ageLimit));
+    result.suggestedItemIds = trustedChannels.map(item=>item.id);
     result.suggestedChannelCount = trustedChannels.length;
     result.rejectedChannels = live.length - trustedChannels.length;
     onProgress?.(`${live.length} TR canlı kanal değerlendirildi. Film ve diziler kontrol ediliyor...`);
@@ -57,14 +64,15 @@ export class ChildAutoScanService {
       try {
         const response = await fetch(buildApiUrl('/api/tmdb/age-check'), {
           method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ items: batch.map(item => ({ id: item.id, title: item.title, type: item.type, year: item.year })) }),
+          body: JSON.stringify({ policyVersion: 2, items: batch.map(item => ({ id: item.id, title: item.title, type: item.type, year: item.year })) }),
         });
         if (!response.ok) throw new Error('TMDB yaş kontrolü kullanılamıyor (HTTP ' + response.status + ').');
         const data = await response.json();
-        if (!Array.isArray(data.results)) throw new Error('TMDB yaş kontrolü geçersiz yanıt verdi.');
+        if (data.policyVersion !== 2 || !Array.isArray(data.results)) throw new Error('TMDB yaş kontrolü geçersiz yanıt verdi.');
         const returned=new Map<string,any>(data.results.filter((entry:any)=>typeof entry?.id==='string').map((entry:any)=>[entry.id,entry]));
         for (const item of batch) {
           const entry=returned.get(item.id);if(!entry){result.failedMovies++;continue;}
+          if(entry.retryable===true){result.failedMovies++;continue;}
           result.scannedItemIds.push(item.id);
           result.checkedMovies++;
           if (typeof entry.minimumAge === 'number' && entry.minimumAge <= ageLimit && entry.confident === true) {

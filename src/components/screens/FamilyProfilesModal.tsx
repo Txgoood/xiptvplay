@@ -4,7 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { LockKeyhole, ShieldCheck, UserRound, Baby, X, Settings2 } from 'lucide-react';
 import type { MediaItem } from '../../types';
 import { ChildAge, FamilyConfiguration, FamilyProfile, FamilyProfilesService } from '../../services/familyProfiles';
-import { ChildAutoScanService } from '../../services/childAutoScan';
+import { ChildAutoScanService, isTurkishChildCatalogItem } from '../../services/childAutoScan';
 
 function TvPinPad({value,onChange,label,busy=false}:{value:string;onChange:(v:string)=>void;label:string;busy?:boolean}){
  return <div className="space-y-2" aria-label={label}>
@@ -23,9 +23,6 @@ interface Props {
 }
 const ages: ChildAge[] = [3, 7, 13, 16];
 const kinds: Record<string, string> = { live: 'Canlı TV', movie: 'Film', series: 'Dizi' };
-// Only Turkish-prefixed IPTV categories are offered in the child approval list.
-// Matching the category itself (not the media title) avoids false positives.
-const isTurkishCategory = (category: string): boolean => /^(?:[\[({]\s*)?TR(?:$|[^A-Za-z0-9])/i.test(category.trim());
 
 export const FamilyProfilesModal: React.FC<Props> = ({
   mode, configuration, catalog, activePlaylistName, onCreate, onSave, onSelect, onClose,
@@ -62,7 +59,7 @@ export const FamilyProfilesModal: React.FC<Props> = ({
   const categoryItems = useMemo(() => {
     const groups = new Map<string, MediaItem[]>();
     for (const item of catalog) {
-      if (!isTurkishCategory(item.category || '')) continue;
+      if (!isTurkishChildCatalogItem(item)) continue;
       const key = FamilyProfilesService.categoryKey(item);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(item);
@@ -113,6 +110,7 @@ export const FamilyProfilesModal: React.FC<Props> = ({
     if (value === age) return;
     // Previously verified titles must not remain approved after changing the age policy.
     setSelectedItemIds([]);
+    setAuthorizations([]);
     setAge(value);
     setAutoSuggestedCategories([]);
     setAutoSuggestedItemIds([]);
@@ -125,12 +123,7 @@ export const FamilyProfilesModal: React.FC<Props> = ({
     setAuthorizations(prev => prev.includes(key) ? prev.filter(c => c !== key) : [...prev, key]);
   };
 
-  const addAutomaticCategory = (key: string, mediaType: MediaItem['type']) => {
-    if (mediaType === 'live') {
-      if (!autoSuggestedCategories.includes(key)) return;
-      setAuthorizations(prev => prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]);
-      return;
-    }
+  const addAutomaticCategory = (key: string, _mediaType: MediaItem['type']) => {
     const categoryIds = (categoryItems.get(key) || []).filter(item => suggestedItemSet.has(item.id)).map(item => item.id);
     if (categoryIds.length === 0) return;
     const allApproved = categoryIds.every(id => selectedItemIds.includes(id));
@@ -173,7 +166,7 @@ export const FamilyProfilesModal: React.FC<Props> = ({
   const save = () => {
     if (!configuration) return;
     const next = { ...configuration, profiles: configuration.profiles.map(p => p.id === editingChildId && p.kind === 'child'
-      ? { ...p, name: childName.trim() || 'Çocuk', ageLimit: age, allowedCategories: authorizations, allowedItemIds: selectedItemIds }
+      ? { ...p, name: childName.trim() || 'Çocuk', ageLimit: age, childPolicyVersion:2, allowedCategories: authorizations, allowedItemIds: selectedItemIds }
       : p) };
     onSave(next);
   };
@@ -317,11 +310,10 @@ export const FamilyProfilesModal: React.FC<Props> = ({
           <input value={search} onChange={e => setSearch(e.target.value)} placeholder="TR kategorisi ara..." className="w-full rounded-xl bg-[#2b2b30] p-3 text-sm outline-none"/>
           <div className="max-h-[38dvh] overflow-y-auto rounded-xl border border-white/10 divide-y divide-white/5">
             {categories.length ? categories.map(row => {
-              const suggestedLive = autoSuggestedCategories.includes(row.key);
+              
               const approvedIds = (categoryItems.get(row.key) || []).filter(item => suggestedItemSet.has(item.id)).map(item => item.id);
               const manualSelected = authorizations.includes(row.key);
-              const autoSelected = row.type === 'live' ? suggestedLive && manualSelected
-                : approvedIds.length > 0 && approvedIds.every(id => selectedItemSet.has(id));
+              const autoSelected = approvedIds.length > 0 && approvedIds.every(id => selectedItemSet.has(id));
               return <div key={row.key} className="p-3 space-y-2 bg-[#25252a]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-semibold min-w-0 break-words">{row.label}</span>
@@ -331,23 +323,23 @@ export const FamilyProfilesModal: React.FC<Props> = ({
                 <div className="flex flex-wrap gap-2">
                   {selectionMode !== 'automatic' && <button type="button" onClick={() => toggleManualCategory(row.key)}
                     className={'rounded-lg px-2.5 py-2 text-xs font-semibold border ' + (manualSelected ? 'bg-[#00f0ff] text-[#00363a] border-[#00f0ff]' : 'bg-[#39393d] text-white border-white/10')}>
-                    {manualSelected ? '✓ Tamamına izin verildi' : 'Tamamına izin ver'}
+                    {manualSelected ? '✓ Tamamına izin verildi' : 'Tamamına manuel izin ver'}
                   </button>}
-                  {row.type !== 'live' && <button type="button" disabled={scanBusy} onClick={() => void runScan(row.key)}
+                  {<button type="button" disabled={scanBusy} onClick={() => void runScan(row.key)}
                     className="rounded-lg px-2.5 py-2 text-xs font-semibold bg-[#39393d] text-white border border-white/10 disabled:opacity-40">
                     {scanBusy && scanTarget === row.key ? 'Taranıyor...' : (scannedIds[row.key]?.length ? 'Sonraki 200’ü Tara' : 'Bu kategoriyi tara')}
                   </button>}
-                  {selectionMode !== 'manual' && ((row.type === 'live' && suggestedLive) || (row.type !== 'live' && approvedIds.length > 0)) &&
+                  {selectionMode !== 'manual' && approvedIds.length > 0 &&
                     <button type="button" onClick={() => addAutomaticCategory(row.key, row.type)}
                       className={'rounded-lg px-2.5 py-2 text-xs font-semibold border ' + (autoSelected ? 'bg-[#4edea3]/20 border-[#4edea3]/50 text-[#4edea3]' : 'bg-[#155561] border-[#00f0ff]/30 text-[#baf6ff]')}>
                       {autoSelected ? '✓ Otomatik öneri seçili' : 'Doğrulananları ekle'}
                     </button>}
                 </div>
-                {manualSelected && row.type !== 'live' && <p className="text-[11px] text-amber-200">Manuel izin bu kategorideki yaş bilgisi doğrulanmamış film/dizileri de açar.</p>}
+                {manualSelected && row.type !== 'live' && <p className="text-[11px] text-amber-200">Dikkat: manuel izin yaş kontrolünü atlar; yalnızca tamamını bizzat kontrol ettiğin kategoriyi aç.</p>}
               </div>;
             }) : <p className="p-4 text-xs text-[#b9cacb]">Bu görünümde eşleşen TR kategori yok. Otomatik moddaysan önce tarama başlat veya Karma / Manuel seç.</p>}
           </div>
-          <p className="text-xs text-[#c8d1d2]">Kaydedilecekler: {authorizations.length} tam kategori + {selectedItemIds.length} ayrı onaylı film/dizi. Önceden kaydettiğin izinler korunur.</p>
+          <p className="text-xs text-[#c8d1d2]">Kaydedilecekler: {authorizations.length} tam kategori + {selectedItemIds.length} ayrı onaylı içerik. Eski güvenlik sürümündeki izinler yeniden taranana kadar kapalıdır.</p>
           <button type="button" onClick={save} disabled={scanBusy}
             className="w-full disabled:opacity-40 rounded-xl bg-[#00f0ff] text-[#00363a] p-3 font-bold">İzinleri Kaydet</button>
         </>}

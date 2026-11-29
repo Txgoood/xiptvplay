@@ -856,7 +856,7 @@ async function startServer() {
     const usAge = (cert: string): number | null => {
       const c = cert.toUpperCase().replace(/\s+/g, '');
       const map: Record<string, number> = {
-        'G': 0, 'TV-Y': 0, 'TV-Y7': 7, 'TV-G': 0, 'PG': 7, 'TV-PG': 10,
+        'G': 0, 'TV-Y': 0, 'TV-Y7': 7, 'TV-G': 0, 'PG': 10, 'TV-PG': 10,
         'PG-13': 13, 'TV-14': 14, 'R': 17, 'NC-17': 18, 'TV-MA': 18,
       };
       return Object.prototype.hasOwnProperty.call(map, c) ? map[c] : null;
@@ -879,18 +879,18 @@ async function startServer() {
           .filter((v: number | null): v is number => v !== null);
         return parsed.length ? Math.max(...parsed) : null; // Always prefer the stricter known rating.
       };
-      return find('TR') ?? find('US');
+      const ratings=[find('TR'),find('US')].filter((v):v is number=>v!==null);return ratings.length?Math.max(...ratings):null;
     };
-    const results: Array<{ id: string; minimumAge: number | null; confident: boolean }> = [];
+    const results: Array<{ id: string; minimumAge: number | null; confident: boolean; retryable?:boolean }> = [];
     for (const row of entries) {
       const id = typeof row?.id === 'string' ? row.id.slice(0, 180) : '';
       const title = typeof row?.title === 'string' ? clean(row.title).slice(0, 110) : '';
       const isSeries = row?.type === 'series';
       const type = isSeries ? 'tv' : 'movie';
-      const year = Number(row?.year) || 0;
-      const key = type + ':' + title + ':' + year;
+      const year = Number(row?.year) || Number(String(row?.title||'').match(/(?:\(|\[)((?:19|20)\d{2})(?:\)|\])/ )?.[1]) || 0;
+      const key = 'v2:' + type + ':' + title + ':' + year;
       const unknown = { id, minimumAge: null, confident: false };
-      if (!id || title.length < 2 || (row.type !== 'movie' && row.type !== 'series')) { results.push(unknown); continue; }
+      if (!id || !year || title.length < 2 || (row.type !== 'movie' && row.type !== 'series')) { results.push(unknown); continue; }
       const cached = childAgeCache.get(key);
       if (cached && cached.expires > Date.now()) { results.push({ id, minimumAge: cached.minimumAge, confident: cached.confident }); continue; }
       try {
@@ -908,18 +908,24 @@ async function startServer() {
           childAgeCache.set(key, { expires: Date.now() + 6 * 3600000, minimumAge: null, confident: false });
           continue;
         }
-        const details = await getTmdb('/' + type + '/' + matches[0].id + '?append_to_response=' + (isSeries ? 'content_ratings' : 'release_dates'));
-        const minimumAge = getCertification(details, isSeries);
-        const confident = minimumAge !== null && details.adult !== true;
+        const details = await getTmdb('/' + type + '/' + matches[0].id + '?append_to_response=' + (isSeries ? 'content_ratings,keywords' : 'release_dates,keywords'));
+        const certifiedAge = getCertification(details, isSeries);
+        const genres=new Set<number>((details.genres||[]).map((v:any)=>v.id));
+        const keywords=(details.keywords?.keywords||details.keywords?.results||[]).map((v:any)=>String(v.name||'')).join(' ');
+        const severe=/\b(gore|graphic violence|sexual violence|rape|torture|pornography|explicit sex|child abuse)\b/i.test(keywords);
+        const mature=/\b(murder|serial killer|slasher|drug abuse|suicide|domestic violence)\b/i.test(keywords);
+        const floor=severe?18:mature?16:[27,80,10752,10768].some(v=>genres.has(v))?13:[28,53,10759].some(v=>genres.has(v))?10:0;
+        const minimumAge=certifiedAge===null?null:Math.max(certifiedAge,floor);
+        const confident = minimumAge !== null && details.adult !== true && !severe;
         const outcome = { id, minimumAge, confident };
         results.push(outcome);
         childAgeCache.set(key, { expires: Date.now() + 24 * 3600000, minimumAge, confident });
         if (childAgeCache.size > 6000) childAgeCache.delete(childAgeCache.keys().next().value as string);
       } catch {
-        results.push(unknown);
+        results.push({...unknown,retryable:true});
       }
     }
-    return res.json({ results });
+    return res.json({ policyVersion:2, results });
   });
 
   // Vite middleware in dev or static serving in prod

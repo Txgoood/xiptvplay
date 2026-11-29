@@ -12,6 +12,8 @@ export interface FamilyProfile {
   theme?: ThemeId;
   pinSalt?: string;
   pinHash?: string;
+  childPolicyVersion?: number;
+  previousChildPermissions?: { categories:string[]; itemIds:string[] };
   allowedCategories: string[];
   allowedItemIds: string[];
 }
@@ -43,8 +45,10 @@ export const FamilyProfilesService = {
       const value = localStorage.getItem(CONFIG_KEY);
       if (!value) return null;
       const config = JSON.parse(value) as FamilyConfiguration;
-      return config?.version === 1 && Array.isArray(config.profiles) && config.profiles.length >= 1
-        && typeof config.pinSalt === 'string' && typeof config.pinHash === 'string' ? config : null;
+      if(!(config?.version === 1 && Array.isArray(config.profiles) && config.profiles.length >= 1 && typeof config.pinSalt === 'string' && typeof config.pinHash === 'string'))return null;
+      let changed=false;
+      const profiles=config.profiles.map(p=>{if(p.kind!=='child'||p.childPolicyVersion===2)return p;changed=true;return {...p,childPolicyVersion:2,previousChildPermissions:{categories:[...p.allowedCategories],itemIds:[...p.allowedItemIds]},allowedCategories:[],allowedItemIds:[]};});
+      const next={...config,profiles};if(changed)localStorage.setItem(CONFIG_KEY,JSON.stringify(next));return next;
     } catch { return null; }
   },
   async create(pin: string, childName: string, ageLimit: ChildAge): Promise<FamilyConfiguration> {
@@ -56,7 +60,7 @@ export const FamilyProfilesService = {
       pinHash: await hashPin(pin, salt),
       profiles: [
         { id: 'parent', name: 'Ana Profil', kind: 'adult', role: 'admin', allowedCategories: [], allowedItemIds: [] },
-        { id: 'child', name: childName.trim() || 'Çocuk', kind: 'child', ageLimit, allowedCategories: [], allowedItemIds: [] },
+        { id: 'child', name: childName.trim() || 'Çocuk', kind: 'child', ageLimit, childPolicyVersion:2, allowedCategories: [], allowedItemIds: [] },
       ],
     };
     localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
@@ -73,8 +77,9 @@ export const FamilyProfilesService = {
     const profile: FamilyProfile = {
       id: 'profile-' + crypto.randomUUID(), name, kind: options.kind, role: 'member',
       ageLimit: options.kind === 'child' ? (options.ageLimit || 7) : undefined,
-      allowedCategories: options.kind === 'child' && template ? [...template.allowedCategories] : [],
-      allowedItemIds: options.kind === 'child' && template ? [...template.allowedItemIds] : [],
+      childPolicyVersion: options.kind==='child'?2:undefined,
+      allowedCategories: options.kind === 'child' && template && template.ageLimit===(options.ageLimit||7) ? [...template.allowedCategories] : [],
+      allowedItemIds: options.kind === 'child' && template && template.ageLimit===(options.ageLimit||7) ? [...template.allowedItemIds] : [],
     };
     if (options.kind === 'adult' && options.pin) {
       profile.pinSalt = hex(crypto.getRandomValues(new Uint8Array(16)));
@@ -132,6 +137,7 @@ export const FamilyProfilesService = {
   },
   allows(profile: FamilyProfile | null, item: MediaItem): boolean {
     if (!profile || profile.kind === 'adult') return true;
+    if(profile.childPolicyVersion!==2)return false;
     return profile.allowedItemIds.includes(item.id) || (Boolean(item.parentSeriesId) && profile.allowedItemIds.includes(item.parentSeriesId!)) || profile.allowedCategories.includes(this.categoryKey(item));
   },
 };
