@@ -7,6 +7,9 @@ import android.view.KeyEvent;
 import android.view.WindowInsets;
 import android.os.Build;
 import android.webkit.WebView;
+import android.webkit.JavascriptInterface;
+import android.view.inputmethod.InputMethodManager;
+import android.content.Context;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -27,6 +30,22 @@ public class MainActivity extends BridgeActivity {
             WebView web = getBridge().getWebView();
             web.getSettings().setUserAgentString(web.getSettings().getUserAgentString() + " XIPTV-TV");
             web.requestFocus();
+            web.addJavascriptInterface(new Object() {
+                @JavascriptInterface public void show() {
+                    runOnUiThread(() -> {
+                        if (isFinishing()) return;
+                        web.evaluateJavascript("(function(){var e=document.activeElement;return !!(e && (e.tagName==='INPUT'||e.tagName==='TEXTAREA') && !e.readOnly && !e.disabled && e.getAttribute('inputmode')!=='none');})()", result -> {
+                            if (!"true".equals(result)) return;
+                            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                            if (imm != null) {
+                                web.requestFocus();
+                                imm.restartInput(web);
+                                imm.showSoftInput(web, InputMethodManager.SHOW_IMPLICIT);
+                            }
+                        });
+                    });
+                }
+            }, "XiptvKeyboard");
         }
     }
     @Override

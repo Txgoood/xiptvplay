@@ -21,7 +21,10 @@ export function installTvNavigation() {
       e.preventDefault();e.stopImmediatePropagation();
       const mode=modes.get(field);editing=field;
       if(mode==null)field.removeAttribute('inputmode');else field.setAttribute('inputmode',mode);
-      field.focus();field.click();return;
+      field.focus();field.click();
+      const native=(window as Window & {XiptvKeyboard?:{show:()=>void}}).XiptvKeyboard;
+      if(native)native.show();
+      return;
     }
     if(e.key==='Escape'&&editing){e.preventDefault();e.stopImmediatePropagation();finish();}
   },true);
