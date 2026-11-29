@@ -35,7 +35,7 @@ export class ChildAutoScanService {
     const result: AutoChildScan = {
       suggestedCategoryKeys: [], suggestedItemIds: [], scannedItemIds: [],
       checkedMovies: 0, acceptedMovies: 0, unknownMovies: 0, unscannedMovies: 0,
-      suggestedChannelCount: 0, scannedChannels: 0, rejectedChannels: 0, failedMovies: 0;
+      suggestedChannelCount: 0, scannedChannels: 0, rejectedChannels: 0, failedMovies: 0,
     };
     const allTr = items.filter(item => isTr(item.category || '') && (!scopeCategoryKey || FamilyProfilesService.categoryKey(item) === scopeCategoryKey));
     const live = allTr.filter(item => item.type === 'live');
