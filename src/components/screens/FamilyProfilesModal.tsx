@@ -19,7 +19,7 @@ const ages: ChildAge[] = [3, 7, 13, 16];
 const kinds: Record<string, string> = { live: 'Canlı TV', movie: 'Film', series: 'Dizi' };
 // Only Turkish-prefixed IPTV categories are offered in the child approval list.
 // Matching the category itself (not the media title) avoids false positives.
-const isTurkishCategory = (category: string): boolean => /^TR(?:$|[^A-Za-z0-9])/i.test(category.trim());
+const isTurkishCategory = (category: string): boolean => /^(?:[\[({]\s*)?TR(?:$|[^A-Za-z0-9])/i.test(category.trim());
 
 export const FamilyProfilesModal: React.FC<Props> = ({
   mode, configuration, catalog, activePlaylistName, onCreate, onSave, onSelect, onClose,
@@ -79,7 +79,7 @@ export const FamilyProfilesModal: React.FC<Props> = ({
 
   const runScan = async (categoryKey?: string) => {
     if (scanBusy) return;
-    const currentChecked = categoryKey ? (scannedIds[categoryKey] || []) : [];
+    const currentChecked = [...new Set(Object.values(scannedIds).flat())];
     setScanBusy(true);
     setScanTarget(categoryKey || null);
     setError('');
@@ -88,13 +88,10 @@ export const FamilyProfilesModal: React.FC<Props> = ({
       const result = await ChildAutoScanService.analyze(catalog, age, setScanMessage, currentChecked, categoryKey);
       setAutoSuggestedCategories(prev => [...new Set([...prev, ...result.suggestedCategoryKeys])]);
       setAutoSuggestedItemIds(prev => [...new Set([...prev, ...result.suggestedItemIds])]);
-      if (categoryKey) {
-        setScannedIds(prev => ({
-          ...prev, [categoryKey]: [...new Set([...(prev[categoryKey] || []), ...result.scannedItemIds])],
-        }));
-      }
+      const scanKey=categoryKey||'__general';
+      setScannedIds(prev=>({...prev,[scanKey]:[...new Set([...(prev[scanKey]||[]),...result.scannedItemIds])]}));
       setLastScan({ checked: result.checkedMovies, approved: result.acceptedMovies, remaining: result.unscannedMovies });
-      setScanMessage(`Tarama bitti: ${result.acceptedMovies} uygun film/dizi, ${result.suggestedChannelCount} canlı kanal önerildi.${result.unscannedMovies ? ' Kalanlar için bu kategoriyi tekrar tara.' : ''}`);
+      setScanMessage(`Tarama bitti: ${result.acceptedMovies} uygun film/dizi, ${result.suggestedChannelCount} canlı kanal önerildi. ${result.failedMovies?result.failedMovies+' içerik bağlantı/yanıt hatası nedeniyle doğrulanamadı. ':''}Önerileri ekleyip izinleri kaydet.${result.unscannedMovies ? ' Kalanlar için bu kategoriyi tekrar tara.' : ''}`);
     } catch (err: any) {
       setError('Otomatik tarama tamamlanamadı: ' + (err?.message || 'Bilinmeyen hata'));
     } finally {
@@ -288,8 +285,9 @@ export const FamilyProfilesModal: React.FC<Props> = ({
             {lastScan && <p className="text-xs text-[#c5edf0]">Son tarama: {lastScan.checked} film/dizi incelendi · {lastScan.approved} uygun bulundu · {lastScan.remaining} sırada.</p>}
             <button type="button" disabled={scanBusy} onClick={() => void runScan()}
               className="rounded-lg bg-[#25252a] border border-white/20 px-3 py-2 text-xs font-semibold disabled:opacity-40">
-              {scanBusy && !scanTarget ? 'Taranıyor...' : 'Genel Otomatik Tara (ilk 200)'}
+              {scanBusy && !scanTarget ? 'Taranıyor...' : (scannedIds.__general?.length?'Sonraki 200’ü Tara':'Genel Otomatik Tara (200)')}
             </button>
+            {(autoSuggestedCategories.length>0||autoSuggestedItemIds.length>0)&&<button type="button" disabled={scanBusy} onClick={()=>{setAuthorizations(old=>[...new Set([...old,...autoSuggestedCategories])]);setSelectedItemIds(old=>[...new Set([...old,...autoSuggestedItemIds])]);setScanMessage('Öneriler seçildi. İzinleri Kaydet düğmesine bas.');}} className="w-full rounded-lg bg-[#155561] p-3 font-semibold">Tüm otomatik önerileri ekle</button>}
           </div>
           <div>
             <p className="text-sm font-semibold">🇹🇷 TR Kategorileri · {activePlaylistName || 'Aktif playlist'}</p>

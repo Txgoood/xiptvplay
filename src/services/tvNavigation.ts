@@ -5,6 +5,27 @@ export function installTvNavigation() {
   document.documentElement.classList.toggle('xiptv-tv',isTvMode());
   document.documentElement.classList.toggle('xiptv-tv-reduced-motion',isTvMode()&&localStorage.getItem('xiptv_tv_reduced_motion')==='1');
   if (!isTvMode() && detectInterfaceMode()!=='tv') return;
+  const textField=(e:unknown):e is HTMLInputElement|HTMLTextAreaElement=>e instanceof HTMLTextAreaElement||e instanceof HTMLInputElement&&['text','search','password','email','url','tel','number'].includes(e.type);
+  const modes=new WeakMap<HTMLInputElement|HTMLTextAreaElement,string|null>();
+  let editing:HTMLInputElement|HTMLTextAreaElement|null=null;
+  const prepare=(e:HTMLInputElement|HTMLTextAreaElement)=>{if(!isTvMode()||e===editing||e.readOnly||e.disabled)return;if(!modes.has(e))modes.set(e,e.getAttribute('inputmode'));e.setAttribute('inputmode','none');};
+  const prepareTree=(root:ParentNode)=>{root.querySelectorAll('input,textarea').forEach(e=>{if(textField(e))prepare(e);});};
+  const finish=()=>{if(!editing)return;const e=editing;editing=null;prepare(e);};
+  prepareTree(document);
+  document.addEventListener('focusin',e=>{if(textField(e.target))prepare(e.target);},true);
+  document.addEventListener('focusout',e=>{if(e.target===editing)finish();},true);
+  window.addEventListener('keydown',e=>{
+    if(!isTvMode())return;
+    const field=document.activeElement;
+    if(e.key==='Enter'&&textField(field)&&!field.readOnly&&!field.disabled&&field!==editing){
+      e.preventDefault();e.stopImmediatePropagation();
+      const mode=modes.get(field);editing=field;
+      if(mode==null)field.removeAttribute('inputmode');else field.setAttribute('inputmode',mode);
+      field.focus();field.click();return;
+    }
+    if(e.key==='Escape'&&editing){e.preventDefault();e.stopImmediatePropagation();finish();}
+  },true);
+  window.addEventListener('xiptv-tv-back',e=>{if(editing){e.stopImmediatePropagation();e.preventDefault();finish();}},true);
   const visible = (e: HTMLElement) => {
     if(e.closest('[hidden]'))return false;
     const closed=e.closest('details:not([open])');if(closed&&closed.querySelector('summary')!==e)return false;
@@ -71,7 +92,7 @@ export function installTvNavigation() {
     }
   }
   let frame=0;
-  const observer=new MutationObserver(()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;reconcile();if(!last&&!pending&&document.activeElement===document.body)restoreTile();});});
+  const observer=new MutationObserver(records=>{for(const record of records)for(const node of Array.from(record.addedNodes)){if(textField(node))prepare(node);if(node instanceof HTMLElement)prepareTree(node);}if(!frame)frame=requestAnimationFrame(()=>{frame=0;reconcile();if(!last&&!pending&&document.activeElement===document.body)restoreTile();});});
   observer.observe(document.body,{childList:true,subtree:true});
   document.addEventListener('focusin',e=>{
     const m=modal();if(m&&e.target instanceof Node&&!m.contains(e.target)) {focus(targets(m)[0]);return;}
@@ -119,7 +140,7 @@ export function installTvNavigation() {
     }
     if(active instanceof HTMLSelectElement && (e.key==='ArrowLeft'||e.key==='ArrowRight'))return;
     if(active instanceof HTMLInputElement && active.type==='range' && (e.key==='ArrowLeft'||e.key==='ArrowRight'))return;
-    if(active instanceof HTMLInputElement && !['range','checkbox','radio','button'].includes(active.type) && (e.key==='ArrowLeft'||e.key==='ArrowRight'))return;
+    if(active===editing&&textField(active))return;
     e.preventDefault();e.stopImmediatePropagation();
     if(!list.includes(active)){focus(list[0]);return;}
     const a=active.getBoundingClientRect(), x=a.left+a.width/2,y=a.top+a.height/2;

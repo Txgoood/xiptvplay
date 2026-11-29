@@ -143,24 +143,24 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
 
   // 2- İçerik Sayılarının Örtüşmesi (Rozetlerin Gerçek Sunucu Toplamını Göstermesi)
   const serverLiveTotal =
-    activePlaylist?.liveCount !== undefined
+    !isChildMode && activePlaylist?.liveCount !== undefined
       ? activePlaylist.liveCount
       : catalog.filter((i) => i.type === 'live').length;
 
   const serverMovieTotal =
-    activePlaylist?.movieCount !== undefined
+    !isChildMode && activePlaylist?.movieCount !== undefined
       ? activePlaylist.movieCount
       : catalog.filter((i) => i.type === 'movie').length;
 
   const serverSeriesTotal =
-    activePlaylist?.seriesCount !== undefined
+    !isChildMode && activePlaylist?.seriesCount !== undefined
       ? activePlaylist.seriesCount
       : catalog.filter((i) => i.type === 'series').length;
 
   const serverGrandTotal =
-    activePlaylist?.liveCount !== undefined &&
-    activePlaylist?.movieCount !== undefined &&
-    activePlaylist?.seriesCount !== undefined
+    !isChildMode && activePlaylist?.liveCount !== undefined &&
+    !isChildMode && activePlaylist?.movieCount !== undefined &&
+    !isChildMode && activePlaylist?.seriesCount !== undefined
       ? activePlaylist.liveCount + activePlaylist.movieCount + activePlaylist.seriesCount
       : catalog.length;
 
@@ -464,7 +464,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
             <Tv className="w-7 h-7 text-[#849495]" />
           </div>
           <h3 className="font-headline text-base font-bold text-[#e5e1e4]">
-            Kanal Listesi Bulunamadı
+            {isChildMode?'Bu kategoride izin verilen içerik yok':'Kanal Listesi Bulunamadı'}
           </h3>
           <p className="text-xs text-[#b9cacb] max-w-xs leading-relaxed">
             Seçili playlist için IPTV kataloğu bu cihazda henüz oluşturulamadı.

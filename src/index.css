@@ -341,3 +341,5 @@ html[data-xiptv-theme]:not([data-xiptv-theme=classic]) :is(.xiptv-header,.tv-exp
 html[data-xiptv-theme]:not([data-xiptv-theme=classic]) :is(.tv-experience-nav button[aria-current=page],.tv-management-tabs button[aria-pressed=true],.tv-detail-actions button:first-child){background:var(--theme-accent)!important;color:var(--theme-ink)!important}
 html[data-xiptv-theme]:not([data-xiptv-theme=classic]) :focus-visible{outline:3px solid var(--theme-accent)!important;outline-offset:2px}
 html[data-xiptv-theme=kids] .xiptv-brand-icon{background:#ffe050!important;color:#102b62!important}html[data-xiptv-theme=kids] .tv-simple-art{border-radius:18px}
+
+.xiptv-tv input[inputmode=none]:focus,.xiptv-tv textarea[inputmode=none]:focus{caret-color:transparent}

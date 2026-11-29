@@ -2,7 +2,7 @@ import {themes,themeLabels,profileTheme,type ThemeId} from '../../services/profi
 import React,{useState} from 'react';
 import {FamilyConfiguration,FamilyProfilesService} from '../../services/familyProfiles';
 import {DeviceProfileAccess} from '../../services/deviceProfileAccess';
-const avatars=['👤','👩','👨','🦊','🐼','🐱','🐶','🦁','🐸','🚀','⭐','🌈'];
+const avatars=['👤','👩','👨','🦊','🐼','🐱','🐶','🦁','🐸','🚀','⭐','🌈','🦖','🤖','🦄','🐉','🦸','🧙','🐨','🐯','🦋','🐙','🐧','🦉','🦈','🐢','🦔','🪐','⚽','🎮','🎬','🍿','🎧','🏎️','🛸','👑','🎨','🧸'];
 export const ProfileAvatar=({icon}:{icon?:string})=>icon?.startsWith('data:image/jpeg;base64,')&&icon.length<100000
  ? <img src={icon} alt="Profil resmi" className="h-12 w-12 rounded-full object-cover"/>
  : <span className="text-3xl" aria-hidden="true">{avatars.includes(icon||'')?icon:'👤'}</span>;
@@ -51,7 +51,7 @@ export function ProfileAppearanceSettings({configuration,onSave}:{configuration:
   <input aria-label="Profil adı" value={name} maxLength={32} onChange={e=>setName(e.target.value)} className="w-full bg-[#34363b] p-3 rounded-xl"/>
   <ProfileAvatar icon={icon}/>
   <h3>Profil teması</h3><div className="grid grid-cols-2 gap-2">{themes.filter(t=>p.kind!=='child'||t==='kids'||t==='classic').map(t=><button type="button" key={t} aria-pressed={theme===t} onClick={()=>setTheme(t)} className="theme-preview p-3 rounded-xl border" data-preview-theme={t}>{themeLabels[t]}{theme===t?' ✓':''}</button>)}</div>
-  <div className="flex flex-wrap gap-2">{avatars.map(a=><button type="button" aria-label={'Avatar '+a} aria-pressed={icon===a} key={a} onClick={()=>setIcon(a)} className={'p-2 rounded-lg '+(icon===a?'bg-cyan-700':'bg-white/10')}>{a}</button>)}</div>
+  <div className="flex flex-wrap gap-2">{avatars.map(a=><button type="button" aria-label={'Avatar '+a} aria-pressed={icon===a} key={a} onClick={()=>setIcon(a)} className={'p-2 text-2xl rounded-lg '+(icon===a?'bg-cyan-700':'bg-white/10')}>{a}</button>)}</div>
   <label className="block text-sm">Telefondan fotoğraf seç
    <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>{void photo(e.target.files?.[0]);e.target.value='';}} className="block w-full mt-2"/>
   </label>
