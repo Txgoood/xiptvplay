@@ -1,3 +1,4 @@
+import type {ThemeId} from './profileThemes';
 import type { MediaItem } from '../types';
 
 export type ChildAge = 3 | 7 | 13 | 16;
@@ -8,6 +9,7 @@ export interface FamilyProfile {
   role?: 'admin' | 'member';
   ageLimit?: ChildAge;
   icon?: string;
+  theme?: ThemeId;
   pinSalt?: string;
   pinHash?: string;
   allowedCategories: string[];

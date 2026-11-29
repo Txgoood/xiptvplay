@@ -1,3 +1,4 @@
+import {themes,themeLabels,profileTheme,type ThemeId} from '../../services/profileThemes';
 import React,{useState} from 'react';
 import {FamilyConfiguration,FamilyProfilesService} from '../../services/familyProfiles';
 import {DeviceProfileAccess} from '../../services/deviceProfileAccess';
@@ -10,6 +11,7 @@ export function ProfileAppearanceSettings({configuration,onSave}:{configuration:
  const p=configuration.profiles.find(p=>p.id===id)!;
  const [prefs,setPrefs]=useState(()=>DeviceProfileAccess.read());
  const [icon,setIcon]=useState(p?.icon||'👤'),[name,setName]=useState(p?.name||'');
+ const [theme,setTheme]=useState<ThemeId>(profileTheme(p));
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [pin,setPin]=useState(''),[removePin,setRemovePin]=useState(false);
  const photo=async(file?:File)=>{
@@ -33,7 +35,7 @@ export function ProfileAppearanceSettings({configuration,onSave}:{configuration:
  const save=async()=>{
   setBusy(true);setError('');
   try{
-   let next:FamilyConfiguration={...configuration,profiles:configuration.profiles.map(q=>q.id===id?{...q,name:name.trim()||q.name,icon}:q)};
+   let next:FamilyConfiguration={...configuration,profiles:configuration.profiles.map(q=>q.id===id?{...q,name:name.trim()||q.name,icon,theme}:q)};
    if(p.id!=='parent'&&p.kind==='adult'&&(removePin||pin))next=await FamilyProfilesService.setProfilePin(next,id,removePin?'':pin);
    DeviceProfileAccess.write(prefs);
    // Preferences belong only to this phone; they are not part of Drive snapshots.
@@ -43,11 +45,12 @@ export function ProfileAppearanceSettings({configuration,onSave}:{configuration:
  if(!p)return null;
  return <div className="space-y-3 rounded-xl bg-[#262a30] p-3">
   <h3 className="font-bold">Profil resmi ve bu telefonun açılışı</h3>
-  <select aria-label="Düzenlenecek profil" className="w-full bg-[#34363b] p-3 rounded-xl" value={id} onChange={e=>{const q=configuration.profiles.find(p=>p.id===e.target.value)!;setId(q.id);setIcon(q.icon||'👤');setName(q.name);setPin('');setRemovePin(false);setError('');}}>
+  <select aria-label="Düzenlenecek profil" className="w-full bg-[#34363b] p-3 rounded-xl" value={id} onChange={e=>{const q=configuration.profiles.find(p=>p.id===e.target.value)!;setId(q.id);setIcon(q.icon||'👤');setTheme(profileTheme(q));setName(q.name);setPin('');setRemovePin(false);setError('');}}>
    {configuration.profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
   </select>
   <input aria-label="Profil adı" value={name} maxLength={32} onChange={e=>setName(e.target.value)} className="w-full bg-[#34363b] p-3 rounded-xl"/>
   <ProfileAvatar icon={icon}/>
+  <h3>Profil teması</h3><div className="grid grid-cols-2 gap-2">{themes.filter(t=>p.kind!=='child'||t==='kids'||t==='classic').map(t=><button type="button" key={t} aria-pressed={theme===t} onClick={()=>setTheme(t)} className="theme-preview p-3 rounded-xl border" data-preview-theme={t}>{themeLabels[t]}{theme===t?' ✓':''}</button>)}</div>
   <div className="flex flex-wrap gap-2">{avatars.map(a=><button type="button" aria-label={'Avatar '+a} aria-pressed={icon===a} key={a} onClick={()=>setIcon(a)} className={'p-2 rounded-lg '+(icon===a?'bg-cyan-700':'bg-white/10')}>{a}</button>)}</div>
   <label className="block text-sm">Telefondan fotoğraf seç
    <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>{void photo(e.target.files?.[0]);e.target.value='';}} className="block w-full mt-2"/>

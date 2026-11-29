@@ -323,3 +323,21 @@ input[type="range"] {
 
 /* Avoid expensive continuous effects on low-memory TV devices. */
 .xiptv-tv .tv-simple-target{transition:none}.xiptv-tv .tv-simple-art img{display:block}.xiptv-tv .xiptv-header{backdrop-filter:none;background:#101319}.xiptv-tv .tv-simple-menu{box-shadow:0 8px 24px #0008}.xiptv-tv .tv-movie-ambient img,.xiptv-tv .tv-series-ambient img{filter:blur(4px)}
+
+/* Profile appearance: local CSS only, no new catalog or security state. */
+:root{--theme-bg:#131315;--theme-panel:#20242d;--theme-accent:#00f0ff;--theme-ink:#00363a;--theme-radius:12px}
+:root[data-xiptv-theme=kids],[data-preview-theme=kids]{--theme-bg:#102b62;--theme-panel:#254987;--theme-accent:#ffe050;--theme-ink:#142b54;--theme-radius:20px}
+:root[data-xiptv-theme=family],[data-preview-theme=family]{--theme-bg:#21192e;--theme-panel:#43304e;--theme-accent:#ffb871;--theme-ink:#28182b}
+:root[data-xiptv-theme=premium],[data-preview-theme=premium]{--theme-bg:#101015;--theme-panel:#29262c;--theme-accent:#e9c578;--theme-ink:#201b10}
+:root[data-xiptv-theme=horror],[data-preview-theme=horror]{--theme-bg:#190f17;--theme-panel:#39202c;--theme-accent:#ff879d;--theme-ink:#230d16}
+:root[data-xiptv-theme=action],[data-preview-theme=action]{--theme-bg:#101d30;--theme-panel:#233953;--theme-accent:#ff926d;--theme-ink:#251a16}
+:root[data-xiptv-theme=comedy],[data-preview-theme=comedy]{--theme-bg:#252047;--theme-panel:#463d72;--theme-accent:#ffd05c;--theme-ink:#231a39}
+.theme-preview{background:var(--theme-panel);color:var(--theme-accent);border-color:var(--theme-accent)}
+.theme-menu-icon{font-size:1em;margin-inline-end:.45em}.theme-header-tool{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:var(--theme-panel);color:var(--theme-accent)}
+.theme-category-icon{font-size:1em}.theme-profile-avatar{display:grid;place-items:center;background:#31528b;border-radius:24px;width:90px;height:90px;margin:auto}
+[data-profile-chooser=true]{max-width:720px!important;background:linear-gradient(135deg,#111b36,#26396b)!important}[data-profile-chooser=true] button{border-radius:22px}
+html[data-xiptv-theme]:not([data-xiptv-theme=classic]) body,html[data-xiptv-theme]:not([data-xiptv-theme=classic]) #root>div.min-h-screen{background:var(--theme-bg)!important}
+html[data-xiptv-theme]:not([data-xiptv-theme=classic]) :is(.xiptv-header,.tv-experience-nav,.tv-simple-menu,.tv-management-tabs button,.tv-series-episode-row,.tv-detail-actions button,[data-tv-category-row] button,[data-catalog-dialog]){background:var(--theme-panel)!important;border-radius:var(--theme-radius)}
+html[data-xiptv-theme]:not([data-xiptv-theme=classic]) :is(.tv-experience-nav button[aria-current=page],.tv-management-tabs button[aria-pressed=true],.tv-detail-actions button:first-child){background:var(--theme-accent)!important;color:var(--theme-ink)!important}
+html[data-xiptv-theme]:not([data-xiptv-theme=classic]) :focus-visible{outline:3px solid var(--theme-accent)!important;outline-offset:2px}
+html[data-xiptv-theme=kids] .xiptv-brand-icon{background:#ffe050!important;color:#102b62!important}html[data-xiptv-theme=kids] .tv-simple-art{border-radius:18px}

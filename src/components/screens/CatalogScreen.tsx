@@ -1,3 +1,4 @@
+import {categoryIcon} from '../../services/profileThemes';
 import {readCategoryFavorites,toggleCategoryFavorite,readNormalCatalogSession,type CategoryFavorite} from '../../services/categoryFavorites';
 import { isTvMode } from '../../services/tvNavigation';
 import { createContentFilter } from '../../services/smartTrFilter';
@@ -285,7 +286,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
             setVisibleCount(PAGE_CHUNK);
           }}
         />}
-        {isTvMode() && tvSearchEditing && <div role="dialog" className="fixed inset-0 z-[120] bg-black/80 flex items-start justify-center p-4"><div className="mt-2 w-full max-w-xl rounded-xl bg-[#201f21] p-4 flex flex-col gap-3"><label htmlFor="tv-catalog-query">Kanal, film veya dizi ara</label><input id="tv-catalog-query" autoFocus value={searchQuery} onChange={e=>{setSearchQuery(e.target.value);setVisibleCount(PAGE_CHUNK);}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();setTvSearchEditing(false);}}} className="w-full p-3 rounded-lg bg-[#131315] text-white"/><button onClick={()=>setTvSearchEditing(false)} className="rounded-lg bg-[#0566d9] p-3">Sonuçları göster</button></div></div>}
+        {isTvMode() && tvSearchEditing && <div data-catalog-dialog="true" role="dialog" className="fixed inset-0 z-[120] bg-black/80 flex items-start justify-center p-4"><div className="mt-2 w-full max-w-xl rounded-xl bg-[#201f21] p-4 flex flex-col gap-3"><label htmlFor="tv-catalog-query">Kanal, film veya dizi ara</label><input id="tv-catalog-query" autoFocus value={searchQuery} onChange={e=>{setSearchQuery(e.target.value);setVisibleCount(PAGE_CHUNK);}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();setTvSearchEditing(false);}}} className="w-full p-3 rounded-lg bg-[#131315] text-white"/><button onClick={()=>setTvSearchEditing(false)} className="rounded-lg bg-[#0566d9] p-3">Sonuçları göster</button></div></div>}
         {searchQuery && (
           <button
             onClick={() => {
@@ -395,7 +396,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
                 onClick={() => handleCategorySelect(cat.name)}
                 className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-headline font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${selectedCategory === cat.name ? 'bg-[#0566d9] text-white shadow-[0_0_8px_rgba(5,102,217,0.4)]' : 'bg-[#201f21] text-[#b9cacb] hover:text-[#e5e1e4] border border-white/5'}`}
               >
-                <span className="truncate max-w-[180px]">{cat.name}</span>
+                <span className="truncate max-w-[180px]"><span className="theme-category-icon" aria-hidden="true">{categoryIcon(cat.name)} </span>{cat.name}</span>
                 <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${selectedCategory === cat.name ? 'bg-white/20 text-white' : 'bg-[#2a2a2c] text-[#849495]'}`}>{cat.count.toLocaleString('tr-TR')}</span>
               </button>
             ))}
@@ -414,7 +415,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
         {sortPresentation.sort.startsWith('added-') && !hasAddedDates && ' · Eklenme tarihi yok; sağlayıcı sırası korunuyor. Kataloğu yenileyerek tarihleri alabilirsin.'}
       </p>}
       {openTools && <div className="fixed inset-0 z-[110] bg-black/70 flex items-end sm:items-center justify-center sm:p-4" onClick={() => setOpenTools(null)}>
-        <section role="dialog" aria-modal="true" aria-label={openTools === 'sort' ? 'İçerik sıralaması' : 'Katalog görünümü'} onClick={event => event.stopPropagation()} className="w-full sm:max-w-md max-h-[88dvh] overflow-auto rounded-t-3xl sm:rounded-3xl bg-[#171719] border border-white/10 p-4 pb-8">
+        <section data-catalog-dialog="true" role="dialog" aria-modal="true" aria-label={openTools === 'sort' ? 'İçerik sıralaması' : 'Katalog görünümü'} onClick={event => event.stopPropagation()} className="w-full sm:max-w-md max-h-[88dvh] overflow-auto rounded-t-3xl sm:rounded-3xl bg-[#171719] border border-white/10 p-4 pb-8">
           <div className="flex items-center justify-between mb-3"><h2 className="font-bold text-base">{openTools === 'sort' ? 'İçerikleri sırala' : 'Katalog görünümü'}</h2><button autoFocus type="button" onClick={() => setOpenTools(null)} aria-label="Seçenekleri kapat" className="min-h-10 min-w-10 flex items-center justify-center"><X size={20}/></button></div>
           <p className="text-xs text-[#b9cacb] mb-3">Seçimin bu profil ve içerik türü için ayrı hatırlanır.{openTools === 'sort' ? ' Film ve Dizi sekmelerinde, tüm alt kategorilerde uygulanır. Tarihi veya puanı olmayanlar sonda gösterilir.' : ''}</p>
           {(openTools === 'sort' ? sortOptions : VIEW_OPTIONS).map(([key, label]) => <button type="button" key={key} aria-pressed={key === (openTools === 'sort' ? (sortPresentation.usesUpdatedAt ? preferences.sort : sortPresentation.sort) : preferences.view)}
@@ -428,7 +429,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
 
       {isCategoryMenuOpen && (
         <div className="fixed inset-0 z-[100] bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setIsCategoryMenuOpen(false)}>
-          <section role="dialog" aria-modal="true" aria-label="Alt kategoriler" onClick={(e) => e.stopPropagation()} className="w-full max-w-xl max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#151517] border border-white/10 shadow-2xl overflow-hidden">
+          <section data-catalog-dialog="true" role="dialog" aria-modal="true" aria-label="Alt kategoriler" onClick={(e) => e.stopPropagation()} className="w-full max-w-xl max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[#151517] border border-white/10 shadow-2xl overflow-hidden">
             <div className="p-4 border-b border-white/10 flex items-center justify-between gap-3">
               <div className="min-w-0"><h2 className="text-base font-bold text-[#e5e1e4]">Alt Kategoriler</h2><p className="text-xs text-[#849495] mt-1">{activeTab === 'all' ? 'Tüm içerikler' : activeTab === 'live' ? 'Canlı TV' : activeTab === 'movie' ? 'Filmler' : 'Diziler'} · {searchedCategories.length.toLocaleString('tr-TR')} kategori</p></div>
               <div className="flex items-center gap-2">{isTvMode()&&<><button type="button" aria-label="Alt kategori ara" onClick={()=>setCategorySearchOpen(v=>!v)} className="w-9 h-9 rounded-full bg-[#252527] flex items-center justify-center"><Search size={17}/></button><button type="button" aria-label="Alt kategorileri sırala" onClick={()=>setCategorySortOpen(v=>!v)} className="w-9 h-9 rounded-full bg-[#252527] flex items-center justify-center"><ArrowDownUp size={17}/></button></>}<button type="button" onClick={() => setIsCategoryMenuOpen(false)} className="w-9 h-9 rounded-full bg-[#252527] text-[#e5e1e4] flex items-center justify-center" aria-label="Menüyü kapat"><X className="w-5 h-5" /></button></div>

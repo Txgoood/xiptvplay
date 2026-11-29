@@ -1,11 +1,13 @@
 import React from 'react';
 import { ScreenType, AppMode } from '../types';
-import { Cast, Search, User } from 'lucide-react';
+import { Cast, Search, User, Download, Settings } from 'lucide-react';
 
 interface HeaderProps {
   currentScreen: ScreenType;
   appMode: AppMode;
   setAppMode: (mode: AppMode) => void;
+  onOpenDownloads?: () => void;
+  onOpenSettings?: () => void;
   onOpenSearch: () => void;
   onOpenCast: () => void;
   isCastConnected: boolean;
@@ -17,6 +19,8 @@ export const Header: React.FC<HeaderProps> = ({
   currentScreen,
   appMode,
   setAppMode,
+  onOpenDownloads,
+  onOpenSettings,
   onOpenSearch,
   onOpenCast,
   isCastConnected,
@@ -81,6 +85,8 @@ export const Header: React.FC<HeaderProps> = ({
             <Cast className="w-4 h-4" />
           </button>
 
+          {onOpenDownloads&&<button onClick={onOpenDownloads} aria-label="İndirmeler" title="İndirmeler" className="theme-header-tool"><Download size={20}/></button>}
+          {onOpenSettings&&<button onClick={onOpenSettings} aria-label="Ayarlar" title="Ayarlar" className="theme-header-tool"><Settings size={20}/></button>}
           {/* Search button */}
           <button
             onClick={onOpenSearch}

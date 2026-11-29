@@ -1,3 +1,4 @@
+import {profileTheme,menuIcon} from './services/profileThemes';
 import type {CategoryFavorite} from './services/categoryFavorites';
 import {detectInterfaceMode} from './services/interfaceMode';
 import { createContentFilter } from './services/smartTrFilter';
@@ -277,6 +278,8 @@ export default function App() {
     return () => window.removeEventListener('xiptv-cloud-data-changed', onCloudChange);
   }, [historyProfileId]);
   const isChildProfile = activeFamilyProfile?.kind === 'child';
+  const visualTheme=profileTheme(activeFamilyProfile);
+  useEffect(()=>{document.documentElement.dataset.xiptvTheme=visualTheme;return()=>{delete document.documentElement.dataset.xiptvTheme;};},[visualTheme]);
   const isAdminProfile = !familyConfiguration || historyProfileId === 'parent';
   const canAccessMedia = (item: MediaItem): boolean => !isChildProfile || FamilyProfilesService.allows(activeFamilyProfile, item);
   const activeFavoriteItems = historyProfileId === 'parent' ? favoriteItems : profileFavorites;
@@ -1346,7 +1349,7 @@ export default function App() {
   useEffect(() => {
     if (!isTvMode() && detectInterfaceMode()!=='tv') return;
     const back = (event: Event) => {
-      if(event.defaultPrevented||document.querySelector('[data-trailer-overlay="true"],[data-trailer-loading="true"]'))return;
+      if(event.defaultPrevented||document.querySelector('[data-catalog-dialog="true"]')||document.querySelector('[data-trailer-overlay="true"],[data-trailer-loading="true"]'))return;
       if (activePlayerMedia) { setActivePlayerMedia(null); return; }
       if (isSearchOpen) { setIsSearchOpen(false); return; }
       if (familyDialogMode) { setFamilyDialogMode(null); return; }
@@ -1430,6 +1433,8 @@ export default function App() {
         currentScreen={currentScreen}
         appMode={appMode}
         setAppMode={setAppMode}
+        onOpenDownloads={isTvMode()?()=>setCurrentScreen('downloads'):undefined}
+        onOpenSettings={isTvMode()&&isAdminProfile?()=>setCurrentScreen('settings'):undefined}
         onOpenSearch={() => setIsSearchOpen(true)}
         onOpenCast={() => {if(activePlayerMedia)setCastCandidate('audioTracks' in activePlayerMedia?activePlayerMedia:null);setIsCastOpen(true);}}
         isCastConnected={isCastConnected}
@@ -1437,7 +1442,7 @@ export default function App() {
         onOpenProfile={() => setIsProfileOpen(true)}
       />}
 
-      {isTvMode() && appMode==='app' && !isChildProfile && currentScreen!=='onboarding' && <nav className="tv-experience-nav" aria-label="TV ana menü">{([['all','Tümü'],['live','Canlı TV'],['movie','Filmler'],['series','Diziler'],['favorites','Favoriler'],['downloads','İndirmeler'],['history','Geçmiş'],['settings','Ayarlar']] as const).map(([id,label])=>{const catalogTab=id==='all'||id==='live'||id==='movie'||id==='series';const active=catalogTab?currentScreen==='catalog'&&tvActiveTab===id:currentScreen===id||(id==='settings'&&currentScreen==='playlists');return <button key={id} aria-current={active?'page':undefined} onClick={()=>{if(catalogTab){setTvTabRequest(prev=>({tab:id,seq:(prev?.seq||0)+1}));setTvActiveTab(id);handleNavigateToCatalog();}else{setTvTabRequest(null);setCurrentScreen(id);}}}>{label}</button>;})}</nav>}
+      {isTvMode() && appMode==='app' && !isChildProfile && currentScreen!=='onboarding' && <nav className="tv-experience-nav" aria-label="TV ana menü">{([['all','Tümü'],['live','Canlı TV'],['movie','Filmler'],['series','Diziler'],['favorites','Favoriler'],['history','Geçmiş']] as const).map(([id,label])=>{const catalogTab=id==='all'||id==='live'||id==='movie'||id==='series';const active=catalogTab?currentScreen==='catalog'&&tvActiveTab===id:currentScreen===id;return <button key={id} aria-current={active?'page':undefined} onClick={()=>{if(catalogTab){setTvTabRequest(prev=>({tab:id,seq:(prev?.seq||0)+1}));setTvActiveTab(id);handleNavigateToCatalog();}else{setTvTabRequest(null);setCurrentScreen(id);}}} ><span className="theme-menu-icon" aria-hidden="true">{menuIcon(visualTheme,id)}</span>{label}</button>;})}</nav>}
       {/* Main View Port */}
       <main className="flex-1 w-full pt-16 flex flex-col">
         {appMode === 'prd' && !isChildProfile ? (

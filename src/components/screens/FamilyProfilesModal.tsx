@@ -185,7 +185,7 @@ export const FamilyProfilesModal: React.FC<Props> = ({
   );
   return (
     <div className="fixed inset-0 z-[300] flex items-center justify-center bg-[#0b0c10] p-4 text-white overflow-y-auto">
-      <section role="dialog" aria-modal="true" aria-label="Aile profilleri" className="w-full max-w-lg max-h-[94dvh] overflow-y-auto rounded-3xl bg-[#1d1d20] border border-white/10 shadow-2xl p-5 space-y-4">
+      <section role="dialog" aria-modal="true" aria-label="Aile profilleri" data-profile-chooser={mode==='choose'?'true':undefined} className="w-full max-w-lg max-h-[94dvh] overflow-y-auto rounded-3xl bg-[#1d1d20] border border-white/10 shadow-2xl p-5 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <ShieldCheck className="w-8 h-8 text-[#00f0ff] shrink-0" />
@@ -207,7 +207,7 @@ export const FamilyProfilesModal: React.FC<Props> = ({
           <div className="grid grid-cols-2 gap-3">
             {(configuration?.profiles || []).map(p => <button key={p.id} onClick={() => {setError(''); setPin(''); setSelected(p); if (p.kind === 'child') onSelect(p);}}
               className={'rounded-2xl border p-5 flex flex-col items-center gap-2 min-h-36 ' + (selected?.id === p.id ? 'border-[#00f0ff] bg-[#00f0ff]/10' : 'border-white/10 bg-[#2a2a30]')}>
-              <ProfileAvatar icon={p.icon}/>
+              <span className="theme-profile-avatar"><ProfileAvatar icon={p.icon||(p.kind==='child'?'🦊':'👤')}/></span>
               <strong className="text-sm break-all">{p.name}</strong>
               <span className="text-[11px] text-[#aebfc0]">{p.kind === 'child' ? `${p.ageLimit}+ yaş` : 'PIN korumalı'}</span>
             </button>)}
