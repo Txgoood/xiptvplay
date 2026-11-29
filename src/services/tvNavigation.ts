@@ -20,6 +20,7 @@ export function installTvNavigation() {
       e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)activate(field);
     }
   },true);
+  window.addEventListener('xiptv-native-confirm',()=>{const field=document.activeElement;if(isTvMode()&&textField(field)&&!field.disabled&&!field.readOnly)activate(field);});
   document.addEventListener('click',e=>{if(isTvMode()&&textField(e.target)&&!e.target.disabled&&!e.target.readOnly){e.preventDefault();e.stopImmediatePropagation();activate(e.target);}},true);
   const visible = (e: HTMLElement) => {
     if(e.closest('[hidden]'))return false;

@@ -50,6 +50,11 @@ public class MainActivity extends BridgeActivity {
     }
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (tvMode && getBridge() != null && (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER || event.getKeyCode() == KeyEvent.KEYCODE_ENTER || event.getKeyCode() == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                getBridge().getWebView().evaluateJavascript("(function(){var e=document.activeElement;if(e && e.matches('input[inputmode=none],textarea[inputmode=none]'))window.dispatchEvent(new Event('xiptv-native-confirm'));})()", null);
+            }
+        }
         if (!tvMode || event.getKeyCode() != KeyEvent.KEYCODE_BACK || getBridge() == null) {
             return super.dispatchKeyEvent(event);
         }
