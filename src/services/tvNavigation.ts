@@ -13,15 +13,20 @@ export function installTvNavigation() {
   prepareTree(document);
   document.addEventListener('focusin',e=>{if(textField(e.target))prepare(e.target);},true);
   const activate=(field:HTMLInputElement|HTMLTextAreaElement)=>{prepare(field);openTvKeyboard(field,modes.get(field)??null);};
+  let nativeTarget:Element|null=null;
+  let handledConfirm=false;
+  window.addEventListener('xiptv-native-confirm-down',()=>{nativeTarget=document.activeElement;handledConfirm=false;});
+  window.addEventListener('xiptv-native-confirm-cancel',()=>{nativeTarget=null;handledConfirm=false;});
   window.addEventListener('keydown',e=>{
     if(!isTvMode())return;
     const field=document.activeElement;
+    if(['Enter','Accept',' '].includes(e.key)||e.keyCode===23){handledConfirm=true;}
     if((e.key==='Enter'||e.key==='Accept'||e.key===' '||e.keyCode===23)&&textField(field)&&!field.readOnly&&!field.disabled){
       e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)activate(field);
     }
   },true);
-  window.addEventListener('xiptv-native-confirm',()=>{const field=document.activeElement;if(isTvMode()&&textField(field)&&!field.disabled&&!field.readOnly)activate(field);});
-  document.addEventListener('click',e=>{if(isTvMode()&&textField(e.target)&&!e.target.disabled&&!e.target.readOnly){e.preventDefault();e.stopImmediatePropagation();activate(e.target);}},true);
+  window.addEventListener('xiptv-native-confirm',()=>{const field=document.activeElement;const target=nativeTarget;const handled=handledConfirm;nativeTarget=null;handledConfirm=false;if(isTvMode()&&!handled&&field===target&&textField(field)&&!field.disabled&&!field.readOnly)activate(field);});
+  document.addEventListener('click',e=>{if(isTvMode()&&e.detail>0&&textField(e.target)&&!e.target.disabled&&!e.target.readOnly){e.preventDefault();e.stopImmediatePropagation();activate(e.target);}},true);
   const visible = (e: HTMLElement) => {
     if(e.closest('[hidden]'))return false;
     const closed=e.closest('details:not([open])');if(closed&&closed.querySelector('summary')!==e)return false;
