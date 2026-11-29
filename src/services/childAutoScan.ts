@@ -38,13 +38,16 @@ export class ChildAutoScanService {
     items: MediaItem[], ageLimit: ChildAge, onProgress?: (message: string) => void,
     alreadyCheckedIds: string[] = [],
     scopeCategoryKey?: string,
+    onCheckpoint?: (result:AutoChildScan)=>void,
+    shouldStop?:()=>boolean,
+    mediaType?:MediaItem['type'],
   ): Promise<AutoChildScan> {
     const result: AutoChildScan = {
       suggestedCategoryKeys: [], suggestedItemIds: [], scannedItemIds: [],
       checkedMovies: 0, acceptedMovies: 0, unknownMovies: 0, unscannedMovies: 0,
       suggestedChannelCount: 0, scannedChannels: 0, rejectedChannels: 0, failedMovies: 0,
     };
-    const allTr = items.filter(item => isTurkishChildCatalogItem(item) && (!scopeCategoryKey || FamilyProfilesService.categoryKey(item) === scopeCategoryKey));
+    const allTr = items.filter(item => isTurkishChildCatalogItem(item) && (!mediaType||item.type===mediaType) && (!scopeCategoryKey || FamilyProfilesService.categoryKey(item) === scopeCategoryKey));
     const live = allTr.filter(item => item.type === 'live');
     result.scannedChannels = live.length;
     const trustedChannels = live.filter(item => isTrustedChildChannel(item,ageLimit));
@@ -59,7 +62,9 @@ export class ChildAutoScanService {
       && !alreadyChecked.has(item.id));
     const scan = [...candidates].sort((a,b)=>Number(isChildCategory(b.category||''))-Number(isChildCategory(a.category||''))).slice(0, SCAN_BATCH_LIMIT);
     result.unscannedMovies = Math.max(0, candidates.length - scan.length);
+    onCheckpoint?.(result);
     for (let i = 0; i < scan.length; i += CHECK_BATCH_SIZE) {
+      if(shouldStop?.()){result.unscannedMovies+=scan.length-i;break;}
       const batch = scan.slice(i, i + CHECK_BATCH_SIZE);
       try {
         const response = await fetch(buildApiUrl('/api/tmdb/age-check'), {
@@ -85,6 +90,7 @@ export class ChildAutoScanService {
         result.failedMovies += batch.length;
         onProgress?.(error?.message || 'TMDB doğrulama hatası; bu içerikler engellendi.');
       }
+      onCheckpoint?.(result);
       onProgress?.(`Yaş kontrolü: ${Math.min(i + batch.length, scan.length)}/${scan.length} · uygun ${result.acceptedMovies}`);
     }
     result.unscannedMovies+=result.failedMovies;

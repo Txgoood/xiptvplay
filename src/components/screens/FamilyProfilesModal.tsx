@@ -1,6 +1,6 @@
 import {isTvMode} from '../../services/tvNavigation';
 import { ProfileAppearanceSettings, ProfileAvatar } from './ProfileAppearanceSettings';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { LockKeyhole, ShieldCheck, UserRound, Baby, X, Settings2 } from 'lucide-react';
 import type { MediaItem } from '../../types';
 import { ChildAge, FamilyConfiguration, FamilyProfile, FamilyProfilesService } from '../../services/familyProfiles';
@@ -48,6 +48,11 @@ export const FamilyProfilesModal: React.FC<Props> = ({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [selectionMode, setSelectionMode] = useState<'mixed' | 'manual' | 'automatic'>('mixed');
+  const tvManage=mode==='manage'&&isTvMode();
+  const [page,setPage]=useState<'home'|'profiles'|'appearance'|'security'|'scan'|'permissions'>('home');
+  const [scanType,setScanType]=useState<MediaItem['type']|'all'>('all');
+  const scanLock=useRef(false), stopScan=useRef(false);
+  useEffect(()=>()=>{stopScan.current=true;},[]);
   const [scanBusy, setScanBusy] = useState(false);
   const [scanMessage, setScanMessage] = useState('');
   const [scanTarget, setScanTarget] = useState<string | null>(null);
@@ -56,6 +61,11 @@ export const FamilyProfilesModal: React.FC<Props> = ({
   const [scannedIds, setScannedIds] = useState<Record<string, string[]>>({});
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>(configuration?.profiles.find(p => p.kind === 'child')?.allowedItemIds || []);
   const [lastScan, setLastScan] = useState<{ checked: number; approved: number; remaining: number } | null>(null);
+  const scanStorageKey='xiptv_child_scan_v3:'+editingChildId+':'+age;
+  const fingerprints=useMemo(()=>new Map(catalog.map(x=>[x.id,JSON.stringify([x.playlistId,x.title,x.year,x.category,x.type])])),[catalog]);
+  const readHistory=()=>{try{const raw=JSON.parse(localStorage.getItem(scanStorageKey)||'{}') as Record<string,{f:string;ok:boolean;live?:boolean}>;return Object.fromEntries(Object.entries(raw).filter(([id,v])=>fingerprints.get(id)===v.f));}catch{return {} as Record<string,{f:string;ok:boolean;live?:boolean}>;}};
+  const [history,setHistory]=useState<Record<string,{f:string;ok:boolean;live?:boolean}>>({});
+  useEffect(()=>{if(scanLock.current)return;const h=readHistory();setHistory(h);setScannedIds({__general:Object.keys(h).filter(id=>!h[id].live)});setAutoSuggestedItemIds(Object.keys(h).filter(id=>h[id].ok));},[scanStorageKey,fingerprints]);
   const categoryItems = useMemo(() => {
     const groups = new Map<string, MediaItem[]>();
     for (const item of catalog) {
@@ -84,14 +94,23 @@ export const FamilyProfilesModal: React.FC<Props> = ({
   }, [categoryItems, search, selectionMode, autoSuggestedCategories, suggestedItemSet]);
 
   const runScan = async (categoryKey?: string) => {
-    if (scanBusy) return;
-    const currentChecked = [...new Set(Object.values(scannedIds).flat())];
+    if (scanLock.current) return;
+    scanLock.current=true;stopScan.current=false;
+    const stored=readHistory();
+    const currentChecked = Object.keys(stored).filter(id=>!stored[id].live);
+    const checkpoint=(result:Awaited<ReturnType<typeof ChildAutoScanService.analyze>>)=>{
+      const approved=new Set(result.suggestedItemIds);
+      for(const id of result.scannedItemIds){const f=fingerprints.get(id);if(f)stored[id]={f,ok:approved.has(id)};}
+      for(const id of result.suggestedItemIds){const f=fingerprints.get(id);if(f&&!stored[id])stored[id]={f,ok:true,live:true};}
+      try{localStorage.setItem(scanStorageKey,JSON.stringify(stored));}catch{setError('Tarama geçmişi cihazda saklanamadı.');}
+      setHistory({...stored});
+    };
     setScanBusy(true);
     setScanTarget(categoryKey || null);
     setError('');
     setScanMessage(categoryKey ? 'Seçtiğin TR kategorisi yaş kontrolünden geçiriliyor...' : 'TR kanalları ve film/diziler taranıyor...');
     try {
-      const result = await ChildAutoScanService.analyze(catalog, age, setScanMessage, currentChecked, categoryKey);
+      const result = await ChildAutoScanService.analyze(catalog, age, setScanMessage, currentChecked, categoryKey,checkpoint,()=>stopScan.current,categoryKey||scanType==='all'?undefined:scanType);
       setAutoSuggestedCategories(prev => [...new Set([...prev, ...result.suggestedCategoryKeys])]);
       setAutoSuggestedItemIds(prev => [...new Set([...prev, ...result.suggestedItemIds])]);
       const scanKey=categoryKey||'__general';
@@ -101,13 +120,13 @@ export const FamilyProfilesModal: React.FC<Props> = ({
     } catch (err: any) {
       setError('Otomatik tarama tamamlanamadı: ' + (err?.message || 'Bilinmeyen hata'));
     } finally {
-      setScanBusy(false);
+      scanLock.current=false;setScanBusy(false);
     }
   };
 
   // Changing the age threshold invalidates previous automatic suggestions, not manual approvals.
   const changeAge = (value: ChildAge) => {
-    if (value === age) return;
+    if (value === age||scanLock.current) return;
     // Previously verified titles must not remain approved after changing the age policy.
     setSelectedItemIds([]);
     setAuthorizations([]);
@@ -120,6 +139,7 @@ export const FamilyProfilesModal: React.FC<Props> = ({
   };
 
   const toggleManualCategory = (key: string) => {
+    if(!authorizations.includes(key)&&!window.confirm('Bu kategoride yaş doğrulaması yapılmamış içerikler de açılabilir. Onaylıyor musun?'))return;
     setAuthorizations(prev => prev.includes(key) ? prev.filter(c => c !== key) : [...prev, key]);
   };
 
@@ -184,7 +204,7 @@ export const FamilyProfilesModal: React.FC<Props> = ({
   );
   return (
     <div className="fixed inset-0 z-[300] flex items-center justify-center bg-[#0b0c10] p-4 text-white overflow-y-auto">
-      <section role="dialog" aria-modal="true" aria-label="Aile profilleri" data-profile-chooser={mode==='choose'?'true':undefined} className="w-full max-w-lg max-h-[94dvh] overflow-y-auto rounded-3xl bg-[#1d1d20] border border-white/10 shadow-2xl p-5 space-y-4">
+      <section role="dialog" aria-modal="true" aria-label="Aile profilleri" data-profile-chooser={mode==='choose'?'true':undefined} className={tvManage?"family-tv-dashboard":"w-full max-w-lg max-h-[94dvh] overflow-y-auto rounded-3xl bg-[#1d1d20] border border-white/10 shadow-2xl p-5 space-y-4"}>
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <ShieldCheck className="w-8 h-8 text-[#00f0ff] shrink-0" />
@@ -217,7 +237,11 @@ export const FamilyProfilesModal: React.FC<Props> = ({
           </div>}
         </>}
         {mode === 'manage' && <>
-          {configuration&&<div className="rounded-xl bg-[#262a30] p-3 space-y-3">
+          {tvManage&&<div className="family-tv-nav"><button disabled={scanBusy} onClick={()=>setPage('home')}>‹ Yönetim merkezi</button><span>{page==='home'?'':({profiles:'Profiller',appearance:'Görünüm',security:'PIN ve güvenlik',scan:'Akıllı tarama',permissions:'İçerik izinleri'} as const)[page]}</span></div>}
+          {tvManage&&page==='home'&&<div className="family-tv-cards">{([
+            ['profiles','👥','Profiller','Oluştur ve yönet'],['permissions','🛡','Çocuk koruma','Yaş ve içerik izinleri'],['scan','🔎','Akıllı içerik taraması','200 içerik · kaldığın yerden'],['security','🔒','PIN ve güvenlik','Erişim kontrolü'],['appearance','🎨','Görünüm','Tema ve açılış profili']
+          ] as const).map(([id,icon,title,desc])=><button key={id} onClick={()=>setPage(id)}><span>{icon}</span><strong>{title}</strong><small>{desc}</small></button>)}</div>}
+          {(!tvManage||page==='security')&&configuration&&<div className="rounded-xl bg-[#262a30] p-3 space-y-3">
 <h3 className="font-bold">PIN Güvenliği</h3><p>{configuration.pinDisabled?'Tüm profillerde PIN kapalı.':'PIN koruması aktif.'}</p>
 <p className="text-sm text-amber-200">PIN kapatılırsa çocuklar da yetişkin profiline geçebilir. Çocuk profilindeki içerik izinleri değişmez.</p>
 <button type="button" onClick={()=>{setSecurityAction(configuration.pinDisabled?'enable':'disable');setSecurityPin('');setSecurityConfirm('');setError('');}} className="w-full rounded-xl bg-[#34363b] p-3">{configuration.pinDisabled?'Yeniden PIN oluştur':'Tüm profillerden PIN kaldır'}</button>
@@ -225,8 +249,8 @@ export const FamilyProfilesModal: React.FC<Props> = ({
 {isTvMode()?<TvPinPad value={securityPin} onChange={setSecurityPin} label="Güvenlik PIN" busy={busy}/>:<input type="password" inputMode="numeric" value={securityPin} onChange={e=>setSecurityPin(e.target.value.replace(/\D/g,'').slice(0,6))} className="w-full bg-[#34363b] p-3 rounded-xl"/>}
 {securityAction==='enable'&&<>{isTvMode()?<TvPinPad value={securityConfirm} onChange={setSecurityConfirm} label="Yeni PIN tekrar" busy={busy}/>:<input type="password" inputMode="numeric" value={securityConfirm} onChange={e=>setSecurityConfirm(e.target.value.replace(/\D/g,'').slice(0,6))} className="w-full bg-[#34363b] p-3 rounded-xl"/>}</>}
 <button disabled={busy||securityPin.length<4} type="button" className="w-full bg-cyan-400 text-black rounded-xl p-3" onClick={async()=>{setBusy(true);setError('');try{if(securityAction==='disable'&&!await FamilyProfilesService.verifyPin(securityPin,configuration))throw Error('PIN yanlış.');if(securityAction==='enable'&&securityPin!==securityConfirm)throw Error('PIN tekrarları eşleşmiyor.');onSave(await FamilyProfilesService.changeGlobalPin(configuration,securityAction==='disable'?'':securityPin));setSecurityAction(null);setSecurityPin('');setSecurityConfirm('');}catch(e:any){setError(e.message);}finally{setBusy(false);}}}>Onayla ve kaydet</button><button type="button" onClick={()=>{setSecurityAction(null);setSecurityPin('');setSecurityConfirm('');}} className="w-full p-2">Vazgeç</button></div>}</div>}
-          {configuration && <ProfileAppearanceSettings configuration={configuration} onSave={onSave}/>}
-          <div className="space-y-3 p-3 rounded-xl bg-[#262a30] border border-white/10">
+          {(!tvManage||page==='appearance')&&configuration && <ProfileAppearanceSettings configuration={configuration} onSave={onSave}/>}
+          {(!tvManage||page==='profiles')&&<div className="space-y-3 p-3 rounded-xl bg-[#262a30] border border-white/10">
             <h3 className="text-sm font-bold">Aile Profilleri ({configuration?.profiles.length || 0})</h3>
             <div className="flex flex-wrap gap-2">
               {configuration?.profiles.map(profile => <div key={profile.id} className="flex items-center gap-1 rounded-xl bg-[#353840] px-3 py-2 text-xs">
@@ -265,11 +289,12 @@ export const FamilyProfilesModal: React.FC<Props> = ({
               <button type="button" disabled={busy || !newName.trim()} onClick={() => void addNewProfile()} className="w-full bg-[#00f0ff] text-black rounded-lg p-2.5 font-bold disabled:opacity-40">Yeni Profili Kaydet</button>
             </div>}
           </div>
-          <div className="rounded-xl bg-[#29292d] border border-white/10 p-3 text-xs text-[#d6d6d6]">
+          }{(!tvManage||page==='scan'||page==='permissions')&&<>
+<div className="rounded-xl bg-[#29292d] border border-white/10 p-3 text-xs text-[#d6d6d6]">
             Çocuk profili varsayılan olarak kapalıdır: sadece kaydettiğin izinler geçerlidir. Otomatik kontrol TMDB yaş etiketlerine bakar; manuel seçimde bir kategorinin tamamı açılır. İki yöntem birlikte kullanılabilir.
           </div>
           {(configuration?.profiles.some(p=>p.kind==='child')) && <label className="block text-sm">Filtreleri yönetilecek çocuk profili
-            <select value={editingChildId} onChange={e=>{
+            <select disabled={scanBusy} value={editingChildId} onChange={e=>{
               const profile=configuration?.profiles.find(p=>p.id===e.target.value);
               if(!profile)return;
               setEditingChildId(profile.id);setChildName(profile.name);setAge(profile.ageLimit||7);
@@ -280,8 +305,8 @@ export const FamilyProfilesModal: React.FC<Props> = ({
             </select>
           </label>}
           <label className="block text-sm">Çocuk profili adı<input value={childName} onChange={e => setChildName(e.target.value.slice(0,32))} className="block w-full mt-2 rounded-xl bg-[#2b2b30] p-3"/></label>
-          <label className="block text-sm">Yaş tercihi<select value={age} onChange={e => changeAge(Number(e.target.value) as ChildAge)} className="block w-full mt-2 rounded-xl bg-[#2b2b30] p-3">{ages.map(a => <option key={a} value={a}>{a}+ yaş</option>)}</select></label>
-          <div className="grid grid-cols-3 gap-2" role="group" aria-label="İçerik seçim yöntemi">
+          <label className="block text-sm">Yaş tercihi<select disabled={scanBusy} value={age} onChange={e => changeAge(Number(e.target.value) as ChildAge)} className="block w-full mt-2 rounded-xl bg-[#2b2b30] p-3">{ages.map(a => <option key={a} value={a}>{a}+ yaş</option>)}</select></label>
+          {(!tvManage||page==='permissions')&&<div className="grid grid-cols-3 gap-2" role="group" aria-label="İçerik seçim yöntemi">
             {([
               ['mixed', 'Karma'],
               ['manual', 'Manuel'],
@@ -289,9 +314,12 @@ export const FamilyProfilesModal: React.FC<Props> = ({
             ] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setSelectionMode(value)}
               className={'rounded-xl py-2.5 text-xs font-bold border ' + (selectionMode === value ? 'bg-[#00f0ff] border-[#00f0ff] text-[#00363a]' : 'bg-[#2b2b30] border-white/10 text-white')}>{label}</button>)}
           </div>
-          <div className="rounded-xl bg-[#00f0ff]/10 border border-[#00f0ff]/20 p-3 space-y-2">
+          }{(!tvManage||page==='scan')&&<div className="rounded-xl bg-[#00f0ff]/10 border border-[#00f0ff]/20 p-3 space-y-2">
             <h3 className="text-sm font-semibold flex items-center gap-2"><Settings2 size={16}/> Akıllı içerik taraması</h3>
             <p className="text-xs text-[#c5edf0]">{scanMessage || 'İstersen TR çocuk kanallarını ve filmleri otomatik analiz et; istersen doğrudan manuel seç.'}</p>
+            <div className="family-scan-stats"><span>Toplam taranan: {Object.values(history).filter(v=>!v.live).length}</span><span>Uygun: {Object.values(history).filter(v=>v.ok).length}</span><span>Onaylanmayan: {Object.values(history).filter(v=>!v.ok).length}</span></div>
+            <div className="grid grid-cols-4 gap-2">{([["all","Tümü"],["live","Canlı TV"],["movie","Film"],["series","Dizi"]] as const).map(([v,l])=><button key={v} disabled={scanBusy} onClick={()=>setScanType(v)} className={scanType===v?"bg-cyan-500 text-black rounded-lg p-2":"bg-[#34363b] rounded-lg p-2"}>{l}</button>)}</div>
+            {scanBusy&&<button onClick={()=>{stopScan.current=true;setScanMessage("Mevcut paket bitince duracak.");}} className="bg-[#34363b] rounded-lg p-2">Taramayı durdur</button>}
             {lastScan && <p className="text-xs text-[#c5edf0]">Son tarama: {lastScan.checked} film/dizi incelendi · {lastScan.approved} uygun bulundu · {lastScan.remaining} sırada.</p>}
             <button type="button" disabled={scanBusy} onClick={() => void runScan()}
               className="rounded-lg bg-[#25252a] border border-white/20 px-3 py-2 text-xs font-semibold disabled:opacity-40">
@@ -299,6 +327,7 @@ export const FamilyProfilesModal: React.FC<Props> = ({
             </button>
             {(autoSuggestedCategories.length>0||autoSuggestedItemIds.length>0)&&<button type="button" disabled={scanBusy} onClick={()=>{setAuthorizations(old=>[...new Set([...old,...autoSuggestedCategories])]);setSelectedItemIds(old=>[...new Set([...old,...autoSuggestedItemIds])]);setScanMessage('Öneriler seçildi. İzinleri Kaydet düğmesine bas.');}} className="w-full rounded-lg bg-[#155561] p-3 font-semibold">Tüm otomatik önerileri ekle</button>}
           </div>
+          }{(!tvManage||page==='permissions')&&<>
           <div>
             <p className="text-sm font-semibold">🇹🇷 TR Kategorileri · {activePlaylistName || 'Aktif playlist'}</p>
             <p className="text-xs text-[#b9cacb] mt-1">
@@ -339,10 +368,11 @@ export const FamilyProfilesModal: React.FC<Props> = ({
               </div>;
             }) : <p className="p-4 text-xs text-[#b9cacb]">Bu görünümde eşleşen TR kategori yok. Otomatik moddaysan önce tarama başlat veya Karma / Manuel seç.</p>}
           </div>
+          </>}
           <p className="text-xs text-[#c8d1d2]">Kaydedilecekler: {authorizations.length} tam kategori + {selectedItemIds.length} ayrı onaylı içerik. Eski güvenlik sürümündeki izinler yeniden taranana kadar kapalıdır.</p>
           <button type="button" onClick={save} disabled={scanBusy}
             className="w-full disabled:opacity-40 rounded-xl bg-[#00f0ff] text-[#00363a] p-3 font-bold">İzinleri Kaydet</button>
-        </>}
+        </>}</>}
         {error && <p role="alert" className="rounded-lg text-sm p-2 bg-red-500/15 text-red-200">{error}</p>}
       </section>
     </div>
