@@ -343,3 +343,8 @@ html[data-xiptv-theme]:not([data-xiptv-theme=classic]) :focus-visible{outline:3p
 html[data-xiptv-theme=kids] .xiptv-brand-icon{background:#ffe050!important;color:#102b62!important}html[data-xiptv-theme=kids] .tv-simple-art{border-radius:18px}
 
 .xiptv-tv input[inputmode=none]:focus,.xiptv-tv textarea[inputmode=none]:focus{caret-color:transparent}
+
+[data-tv-keyboard]{position:fixed;inset:0;z-index:2147483647;background:#050810c9;display:flex;align-items:center;justify-content:center;padding:16px;color:white}
+.tv-keyboard-panel{width:min(920px,96vw);max-height:95vh;overflow:auto;background:var(--theme-panel,#20242d);border:1px solid var(--theme-accent,#00f0ff);border-radius:var(--theme-radius,16px);padding:16px}
+.tv-keyboard-panel h2{font-size:18px;margin:0 0 8px}.tv-keyboard-preview{background:var(--theme-bg,#131315);padding:12px;border-radius:10px;min-height:48px;overflow-wrap:anywhere;max-height:90px;overflow:auto;font-size:20px}
+.tv-keyboard-row{display:flex;gap:6px;justify-content:center;margin-top:6px}.tv-keyboard-row button{flex:1;min-width:0;min-height:36px;padding:6px 3px;border-radius:var(--theme-radius,8px);background:#ffffff18;color:white;font-size:16px;border:1px solid #ffffff20}.tv-keyboard-row button:focus{background:var(--theme-accent,#00f0ff);color:var(--theme-ink,#00363a);outline:3px solid white;outline-offset:1px}

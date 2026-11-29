@@ -1,3 +1,4 @@
+import {openTvKeyboard,isTextField} from './tvKeyboard';
 import {getInterfaceMode,detectInterfaceMode} from './interfaceMode';
 const selector = 'summary,button:not(:disabled),a[href],input:not(:disabled):not([type=hidden]):not([type=file]),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])';
 export const isTvMode = () => getInterfaceMode()==='tv';
@@ -5,31 +6,21 @@ export function installTvNavigation() {
   document.documentElement.classList.toggle('xiptv-tv',isTvMode());
   document.documentElement.classList.toggle('xiptv-tv-reduced-motion',isTvMode()&&localStorage.getItem('xiptv_tv_reduced_motion')==='1');
   if (!isTvMode() && detectInterfaceMode()!=='tv') return;
-  const textField=(e:unknown):e is HTMLInputElement|HTMLTextAreaElement=>e instanceof HTMLTextAreaElement||e instanceof HTMLInputElement&&['text','search','password','email','url','tel','number'].includes(e.type);
+  const textField=isTextField;
   const modes=new WeakMap<HTMLInputElement|HTMLTextAreaElement,string|null>();
-  let editing:HTMLInputElement|HTMLTextAreaElement|null=null;
-  let refocusing=false;
-  const prepare=(e:HTMLInputElement|HTMLTextAreaElement)=>{if(!isTvMode()||e===editing||e.readOnly||e.disabled)return;if(!modes.has(e))modes.set(e,e.getAttribute('inputmode'));e.setAttribute('inputmode','none');};
+  const prepare=(e:HTMLInputElement|HTMLTextAreaElement)=>{if(!isTvMode()||e.readOnly||e.disabled)return;if(!modes.has(e))modes.set(e,e.getAttribute('inputmode'));e.setAttribute('inputmode','none');};
   const prepareTree=(root:ParentNode)=>{root.querySelectorAll('input,textarea').forEach(e=>{if(textField(e))prepare(e);});};
-  const finish=()=>{if(!editing)return;const e=editing;editing=null;prepare(e);};
   prepareTree(document);
   document.addEventListener('focusin',e=>{if(textField(e.target))prepare(e.target);},true);
-  document.addEventListener('focusout',e=>{if(e.target===editing&&!refocusing)finish();},true);
+  const activate=(field:HTMLInputElement|HTMLTextAreaElement)=>{prepare(field);openTvKeyboard(field,modes.get(field)??null);};
   window.addEventListener('keydown',e=>{
     if(!isTvMode())return;
     const field=document.activeElement;
-    if((e.key==='Enter'||e.key==='Accept'||e.key===' '||e.keyCode===23)&&textField(field)&&!field.readOnly&&!field.disabled&&field!==editing){
-      e.preventDefault();e.stopImmediatePropagation();
-      const mode=modes.get(field);editing=field;
-      if(mode==null)field.removeAttribute('inputmode');else field.setAttribute('inputmode',mode);
-      refocusing=true;field.blur();field.focus();refocusing=false;field.click();
-      const native=(window as Window & {XiptvKeyboard?:{show:()=>void}}).XiptvKeyboard;
-      if(native)native.show();
-      return;
+    if((e.key==='Enter'||e.key==='Accept'||e.key===' '||e.keyCode===23)&&textField(field)&&!field.readOnly&&!field.disabled){
+      e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)activate(field);
     }
-    if(e.key==='Escape'&&editing){e.preventDefault();e.stopImmediatePropagation();finish();}
   },true);
-  window.addEventListener('xiptv-tv-back',e=>{if(editing){e.stopImmediatePropagation();e.preventDefault();finish();}},true);
+  document.addEventListener('click',e=>{if(isTvMode()&&textField(e.target)&&!e.target.disabled&&!e.target.readOnly){e.preventDefault();e.stopImmediatePropagation();activate(e.target);}},true);
   const visible = (e: HTMLElement) => {
     if(e.closest('[hidden]'))return false;
     const closed=e.closest('details:not([open])');if(closed&&closed.querySelector('summary')!==e)return false;
@@ -37,6 +28,7 @@ export function installTvNavigation() {
     return r.width>0 && r.height>0 && s.visibility!=='hidden' && s.display!=='none' && !e.closest('[inert],[aria-hidden="true"]');
   };
   const modal = () => {
+    const keyboard=document.querySelector<HTMLElement>('[data-tv-keyboard]');if(keyboard)return keyboard;
     const trailerFull=document.querySelector<HTMLElement>('[data-trailer-full="true"]');if(trailerFull&&visible(trailerFull))return trailerFull;
     const items=Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"],[class*="fixed"][class*="inset-0"]')).filter(e=>visible(e)&&e.querySelector(selector));
     const layer=(e:HTMLElement)=>{let z=0;for(let p:HTMLElement|null=e;p;p=p.parentElement){const n=Number(getComputedStyle(p).zIndex);if(Number.isFinite(n))z=Math.max(z,n);}return z;};
@@ -144,7 +136,7 @@ export function installTvNavigation() {
     }
     if(active instanceof HTMLSelectElement && (e.key==='ArrowLeft'||e.key==='ArrowRight'))return;
     if(active instanceof HTMLInputElement && active.type==='range' && (e.key==='ArrowLeft'||e.key==='ArrowRight'))return;
-    if(active===editing&&textField(active))return;
+
     e.preventDefault();e.stopImmediatePropagation();
     if(!list.includes(active)){focus(list[0]);return;}
     const a=active.getBoundingClientRect(), x=a.left+a.width/2,y=a.top+a.height/2;
