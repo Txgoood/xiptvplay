@@ -40,7 +40,7 @@ public class MainActivity extends BridgeActivity {
                             if (imm != null) {
                                 web.requestFocus();
                                 imm.restartInput(web);
-                                imm.showSoftInput(web, InputMethodManager.SHOW_IMPLICIT);
+                                web.postDelayed(() -> { if (!isFinishing() && web.hasFocus()) { imm.restartInput(web); imm.showSoftInput(web, InputMethodManager.SHOW_IMPLICIT); } }, 120);
                             }
                         });
                     });

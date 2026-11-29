@@ -8,12 +8,13 @@ export function installTvNavigation() {
   const textField=(e:unknown):e is HTMLInputElement|HTMLTextAreaElement=>e instanceof HTMLTextAreaElement||e instanceof HTMLInputElement&&['text','search','password','email','url','tel','number'].includes(e.type);
   const modes=new WeakMap<HTMLInputElement|HTMLTextAreaElement,string|null>();
   let editing:HTMLInputElement|HTMLTextAreaElement|null=null;
+  let refocusing=false;
   const prepare=(e:HTMLInputElement|HTMLTextAreaElement)=>{if(!isTvMode()||e===editing||e.readOnly||e.disabled)return;if(!modes.has(e))modes.set(e,e.getAttribute('inputmode'));e.setAttribute('inputmode','none');};
   const prepareTree=(root:ParentNode)=>{root.querySelectorAll('input,textarea').forEach(e=>{if(textField(e))prepare(e);});};
   const finish=()=>{if(!editing)return;const e=editing;editing=null;prepare(e);};
   prepareTree(document);
   document.addEventListener('focusin',e=>{if(textField(e.target))prepare(e.target);},true);
-  document.addEventListener('focusout',e=>{if(e.target===editing)finish();},true);
+  document.addEventListener('focusout',e=>{if(e.target===editing&&!refocusing)finish();},true);
   window.addEventListener('keydown',e=>{
     if(!isTvMode())return;
     const field=document.activeElement;
@@ -21,7 +22,7 @@ export function installTvNavigation() {
       e.preventDefault();e.stopImmediatePropagation();
       const mode=modes.get(field);editing=field;
       if(mode==null)field.removeAttribute('inputmode');else field.setAttribute('inputmode',mode);
-      field.blur(); editing=field; field.focus();field.click();
+      refocusing=true;field.blur();field.focus();refocusing=false;field.click();
       const native=(window as Window & {XiptvKeyboard?:{show:()=>void}}).XiptvKeyboard;
       if(native)native.show();
       return;
@@ -122,7 +123,7 @@ export function installTvNavigation() {
         if(next!==index&&next>=0&&next<total){e.preventDefault();e.stopImmediatePropagation();requestTile(grid,next);return;}
         if(e.key!=='ArrowUp'||index>=columns){e.preventDefault();e.stopImmediatePropagation();return;}
       }
-      if(pending&&(!active||active===document.body||!active.isConnected)){e.preventDefault();e.stopImmediatePropagation();return;}
+      if(pending&&pending.grid.isConnected){e.preventDefault();e.stopImmediatePropagation();return;}
       if(!pending&&(!active||active===document.body||!active.isConnected)&&restoreTile()){e.preventDefault();e.stopImmediatePropagation();return;}
     }
     const root=last||document;

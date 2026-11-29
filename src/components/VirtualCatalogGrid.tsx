@@ -5,7 +5,7 @@ interface Props<T>{items:T[];view:CatalogView;render:(item:T)=>React.ReactNode;g
 // Kaydırma konumu korunurken DOM sayısı katalog uzunluğundan bağımsız kalır.
 export function VirtualCatalogGrid<T>({items,view,render,getKey}:Props<T>) {
  const tv=isTvMode();
- const overscan=tv?4:3;
+ const overscan=tv?6:3;
  const container=useRef<HTMLDivElement>(null),probe=useRef<HTMLDivElement>(null);
  const [layout,setLayout]=useState({columns:1,rowHeight:420,gap:14,start:0,end:12});
  useLayoutEffect(()=>{

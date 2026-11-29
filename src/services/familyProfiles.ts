@@ -17,6 +17,7 @@ export interface FamilyProfile {
 }
 export interface FamilyConfiguration {
   version: 1;
+  pinDisabled?: boolean;
   profiles: FamilyProfile[];
   pinSalt: string;
   pinHash: string;
@@ -96,12 +97,20 @@ export const FamilyProfilesService = {
     this.save(next);
     return next;
   },
+  async changeGlobalPin(config: FamilyConfiguration, pin: string): Promise<FamilyConfiguration> {
+    if(pin && !/^\d{4,6}$/.test(pin))throw new Error('PIN 4–6 rakam olmalı.');
+    const salt=pin?hex(crypto.getRandomValues(new Uint8Array(16))):'';
+    const next={...config,pinDisabled:!pin,pinSalt:salt,pinHash:pin?await hashPin(pin,salt):'',profiles:config.profiles.map(p=>({...p,pinSalt:undefined,pinHash:undefined}))};
+    localStorage.removeItem(ATTEMPTS_KEY);return next;
+  },
   async verifyProfilePin(pin: string, profile: FamilyProfile, config: FamilyConfiguration): Promise<boolean> {
+    if(config.pinDisabled===true)return true;
     if (profile.id === 'parent') return this.verifyPin(pin, config);
     if (!profile.pinHash || !profile.pinSalt) return this.verifyPin(pin, config);
     return this.verifyPin(pin, { ...config, pinHash: profile.pinHash, pinSalt: profile.pinSalt });
   },
   async verifyPin(pin: string, config: FamilyConfiguration): Promise<boolean> {
+    if(config.pinDisabled===true)return true;
     let guard: { count: number; until: number } = { count: 0, until: 0 };
     try { guard = JSON.parse(localStorage.getItem(ATTEMPTS_KEY) || '{}'); } catch {}
     if ((guard.until || 0) > Date.now()) {

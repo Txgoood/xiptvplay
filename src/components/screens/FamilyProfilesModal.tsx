@@ -31,6 +31,9 @@ export const FamilyProfilesModal: React.FC<Props> = ({
   mode, configuration, catalog, activePlaylistName, onCreate, onSave, onSelect, onClose,
 }) => {
   const [managementUnlocked,setManagementUnlocked]=useState(false);
+  const [securityAction,setSecurityAction]=useState<'disable'|'enable'|null>(null);
+  const [securityPin,setSecurityPin]=useState('');
+  const [securityConfirm,setSecurityConfirm]=useState('');
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [childName, setChildName] = useState(configuration?.profiles.find(p => p.kind === 'child')?.name || 'Çocuk');
@@ -175,7 +178,7 @@ export const FamilyProfilesModal: React.FC<Props> = ({
     onSave(next);
   };
 
-  if(mode==='manage' && configuration && !managementUnlocked)return (
+  if(mode==='manage' && configuration && !configuration.pinDisabled && !managementUnlocked)return (
     <div className="fixed inset-0 z-[300] bg-[#0b0c10] text-white flex items-center justify-center p-4">
       <section className="w-full max-w-sm max-h-[94dvh] overflow-y-auto space-y-4 rounded-2xl bg-[#25252a] p-5" role="dialog" aria-label="Aile ayarlarını aç">
         <h2>Aile ayarları · Yönetici PIN’i</h2>
@@ -206,21 +209,29 @@ export const FamilyProfilesModal: React.FC<Props> = ({
           <button disabled={busy || pin.length < 4} onClick={() => void submitSetup()} className="w-full rounded-xl bg-[#00f0ff] text-[#00363a] p-3 font-bold disabled:opacity-40">Çocuk Profilini Oluştur</button>
         </>}
         {mode === 'choose' && <>
-          <p className="text-xs text-[#b9cacb]">Ebeveyn profili PIN korumalıdır. Çocuk profili sadece izin verilen içeriklere erişebilir.</p>
+          <p className="text-xs text-[#b9cacb]">{configuration?.pinDisabled?'PIN kapalı: herkes yetişkin profiline geçebilir.':'Ebeveyn profili PIN korumalıdır. Çocuk profili sadece izin verilen içeriklere erişebilir.'}</p>
           <div className="grid grid-cols-2 gap-3">
-            {(configuration?.profiles || []).map(p => <button key={p.id} onClick={() => {setError(''); setPin(''); setSelected(p); if (p.kind === 'child') onSelect(p);}}
+            {(configuration?.profiles || []).map(p => <button key={p.id} onClick={() => {setError(''); setPin(''); setSelected(p); if (p.kind === 'child'||configuration?.pinDisabled===true) onSelect(p);}}
               className={'rounded-2xl border p-5 flex flex-col items-center gap-2 min-h-36 ' + (selected?.id === p.id ? 'border-[#00f0ff] bg-[#00f0ff]/10' : 'border-white/10 bg-[#2a2a30]')}>
               <span className="theme-profile-avatar"><ProfileAvatar icon={p.icon||(p.kind==='child'?'🦊':'👤')}/></span>
               <strong className="text-sm break-all">{p.name}</strong>
-              <span className="text-[11px] text-[#aebfc0]">{p.kind === 'child' ? `${p.ageLimit}+ yaş` : 'PIN korumalı'}</span>
+              <span className="text-[11px] text-[#aebfc0]">{p.kind === 'child' ? `${p.ageLimit}+ yaş` : configuration?.pinDisabled?'PIN kapalı':'PIN korumalı'}</span>
             </button>)}
           </div>
-          {selected?.kind === 'adult' && <div className="space-y-3">
+          {selected?.kind === 'adult' && !configuration?.pinDisabled && <div className="space-y-3">
             <label className="block text-sm"><LockKeyhole className="inline w-4 h-4 mr-1"/> Ebeveyn PIN'i{isTvMode()?<TvPinPad value={pin} onChange={setPin} label="PIN" busy={busy}/>:<input autoFocus type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={e => setPin(e.target.value.replace(/\D/g,'').slice(0,6))} onKeyDown={e => {if (e.key === 'Enter') void unlock();}} className="block mt-2 w-full bg-[#2b2b30] rounded-xl p-3" />}</label>
             <button disabled={busy || !pin} onClick={() => void unlock()} className="w-full rounded-xl bg-[#00f0ff] text-[#00363a] p-3 font-bold disabled:opacity-40">Ana Profili Aç</button>
           </div>}
         </>}
         {mode === 'manage' && <>
+          {configuration&&<div className="rounded-xl bg-[#262a30] p-3 space-y-3">
+<h3 className="font-bold">PIN Güvenliği</h3><p>{configuration.pinDisabled?'Tüm profillerde PIN kapalı.':'PIN koruması aktif.'}</p>
+<p className="text-sm text-amber-200">PIN kapatılırsa çocuklar da yetişkin profiline geçebilir. Çocuk profilindeki içerik izinleri değişmez.</p>
+<button type="button" onClick={()=>{setSecurityAction(configuration.pinDisabled?'enable':'disable');setSecurityPin('');setSecurityConfirm('');setError('');}} className="w-full rounded-xl bg-[#34363b] p-3">{configuration.pinDisabled?'Yeniden PIN oluştur':'Tüm profillerden PIN kaldır'}</button>
+{securityAction&&<div className="space-y-2"><p>{securityAction==='disable'?'Kaldırmayı onaylamak için mevcut yönetici PIN’ini gir.':'Yeni yönetici PIN’i (4–6 rakam)'}</p>
+{isTvMode()?<TvPinPad value={securityPin} onChange={setSecurityPin} label="Güvenlik PIN" busy={busy}/>:<input type="password" inputMode="numeric" value={securityPin} onChange={e=>setSecurityPin(e.target.value.replace(/\D/g,'').slice(0,6))} className="w-full bg-[#34363b] p-3 rounded-xl"/>}
+{securityAction==='enable'&&<>{isTvMode()?<TvPinPad value={securityConfirm} onChange={setSecurityConfirm} label="Yeni PIN tekrar" busy={busy}/>:<input type="password" inputMode="numeric" value={securityConfirm} onChange={e=>setSecurityConfirm(e.target.value.replace(/\D/g,'').slice(0,6))} className="w-full bg-[#34363b] p-3 rounded-xl"/>}</>}
+<button disabled={busy||securityPin.length<4} type="button" className="w-full bg-cyan-400 text-black rounded-xl p-3" onClick={async()=>{setBusy(true);setError('');try{if(securityAction==='disable'&&!await FamilyProfilesService.verifyPin(securityPin,configuration))throw Error('PIN yanlış.');if(securityAction==='enable'&&securityPin!==securityConfirm)throw Error('PIN tekrarları eşleşmiyor.');onSave(await FamilyProfilesService.changeGlobalPin(configuration,securityAction==='disable'?'':securityPin));setSecurityAction(null);setSecurityPin('');setSecurityConfirm('');}catch(e:any){setError(e.message);}finally{setBusy(false);}}}>Onayla ve kaydet</button><button type="button" onClick={()=>{setSecurityAction(null);setSecurityPin('');setSecurityConfirm('');}} className="w-full p-2">Vazgeç</button></div>}</div>}
           {configuration && <ProfileAppearanceSettings configuration={configuration} onSave={onSave}/>}
           <div className="space-y-3 p-3 rounded-xl bg-[#262a30] border border-white/10">
             <h3 className="text-sm font-bold">Aile Profilleri ({configuration?.profiles.length || 0})</h3>
