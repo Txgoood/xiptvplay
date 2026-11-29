@@ -1,3 +1,5 @@
+let activeCancel:(()=>void)|null=null;
+export function dismissTvKeyboard():boolean{if(!activeCancel)return false;activeCancel();return true;}
 export type TextField=HTMLInputElement|HTMLTextAreaElement;
 export function isTextField(e:unknown):e is TextField{return e instanceof HTMLTextAreaElement||e instanceof HTMLInputElement&&['text','search','password','email','url','tel','number'].includes(e.type);}
 export function openTvKeyboard(field:TextField,originalMode:string|null){
@@ -15,7 +17,7 @@ export function openTvKeyboard(field:TextField,originalMode:string|null){
  const close=(commit:boolean)=>{
    window.removeEventListener('keydown',key,true);window.removeEventListener('xiptv-tv-back',back,true);
    if(commit&&field.isConnected){const proto=field instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value')?.set?.call(field,draft);field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));}
-   overlay.remove();draft='';requestAnimationFrame(()=>{if(field.isConnected)field.focus({preventScroll:true});});
+   activeCancel=null;overlay.remove();draft='';requestAnimationFrame(()=>{if(field.isConnected)field.focus({preventScroll:true});});
  };
  const append=(v:string)=>{const max=field.maxLength;draft+=max>=0?v.slice(0,Math.max(0,max-draft.length)):v;update();};
  const render=()=>{
@@ -32,5 +34,5 @@ export function openTvKeyboard(field:TextField,originalMode:string|null){
  };
  const back=(e:Event)=>{e.preventDefault();e.stopImmediatePropagation();close(false);};
  const key=(e:KeyboardEvent)=>{if(e.key==='Escape'||e.key==='BrowserBack'||e.key==='GoBack'){back(e);return;}if(e.key==='Backspace'){e.preventDefault();e.stopImmediatePropagation();draft=Array.from(draft).slice(0,-1).join('');update();return;}if(['Enter','Accept',' '].includes(e.key)||e.keyCode===23){if(e.target instanceof HTMLButtonElement&&overlay.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat||e.target.textContent==='⌫')e.target.click();}return;}};
- update();render();document.body.append(overlay);window.addEventListener('keydown',key,true);window.addEventListener('xiptv-tv-back',back,true);rows.querySelector('button')?.focus();
+ activeCancel=()=>close(false);update();render();document.body.append(overlay);window.addEventListener('keydown',key,true);window.addEventListener('xiptv-tv-back',back,true);rows.querySelector('button')?.focus();
 }

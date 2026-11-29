@@ -1,4 +1,4 @@
-import {openTvKeyboard,isTextField} from './tvKeyboard';
+import {openTvKeyboard,isTextField,dismissTvKeyboard} from './tvKeyboard';
 import {getInterfaceMode,detectInterfaceMode} from './interfaceMode';
 const selector = 'summary,button:not(:disabled),a[href],input:not(:disabled):not([type=hidden]):not([type=file]),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])';
 export const isTvMode = () => getInterfaceMode()==='tv';
@@ -7,6 +7,8 @@ export function installTvNavigation() {
   document.documentElement.classList.toggle('xiptv-tv-reduced-motion',isTvMode()&&localStorage.getItem('xiptv_tv_reduced_motion')==='1');
   if (!isTvMode() && detectInterfaceMode()!=='tv') return;
   const textField=isTextField;
+  window.addEventListener('xiptv-tv-keyboard-dismiss',()=>{dismissTvKeyboard();});
+  window.addEventListener('keydown',e=>{if(isTvMode()&&['Escape','BrowserBack','GoBack'].includes(e.key)&&dismissTvKeyboard()){e.preventDefault();e.stopImmediatePropagation();}},true);
   const modes=new WeakMap<HTMLInputElement|HTMLTextAreaElement,string|null>();
   const prepare=(e:HTMLInputElement|HTMLTextAreaElement)=>{if(!isTvMode()||e.readOnly||e.disabled)return;if(!modes.has(e))modes.set(e,e.getAttribute('inputmode'));e.setAttribute('inputmode','none');};
   const prepareTree=(root:ParentNode)=>{root.querySelectorAll('input,textarea').forEach(e=>{if(textField(e))prepare(e);});};

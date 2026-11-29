@@ -68,7 +68,7 @@ public class MainActivity extends BridgeActivity {
             if (event.getEventTime() - event.getDownTime() >= 2000) {
                 moveTaskToBack(true);
             } else {
-                getBridge().getWebView().evaluateJavascript("window.dispatchEvent(new Event('xiptv-tv-back'))", null);
+                getBridge().getWebView().evaluateJavascript("window.dispatchEvent(new Event(document.querySelector('[data-tv-keyboard]')?'xiptv-tv-keyboard-dismiss':'xiptv-tv-back'))", null);
             }
         }
         return true;
