@@ -356,3 +356,13 @@ html[data-xiptv-theme=kids] .xiptv-brand-icon{background:#ffe050!important;color
 [data-tv-keyboard] .tv-keyboard-preview{font-size:16px;min-height:26px;max-height:44px;padding:4px 8px}
 [data-tv-keyboard] .tv-keyboard-row{gap:4px;margin-top:4px}
 [data-tv-keyboard] .tv-keyboard-row button{min-height:27px;padding:3px 2px;font-size:14px;border-radius:6px}
+
+/* Keep every keyboard row inside the TV safe area, including action buttons. */
+[data-tv-keyboard]{box-sizing:border-box;padding:1.5vh 3vw 4vh;align-items:flex-end}
+[data-tv-keyboard] .tv-keyboard-panel{box-sizing:border-box;display:flex;flex-direction:column;width:min(880px,76vw);height:auto;max-height:48vh;min-height:0;flex-shrink:1;overflow:visible;padding:6px 10px;gap:3px}
+[data-tv-keyboard] .tv-keyboard-panel h2{flex:none;font-size:clamp(11px,2vh,14px);line-height:1.2;margin:0}
+[data-tv-keyboard] .tv-keyboard-preview{box-sizing:border-box;flex:none;min-height:0;height:clamp(20px,4.2vh,32px);max-height:none;font-size:clamp(12px,2.4vh,16px);line-height:1.25;padding:2px 6px;overflow:auto}
+[data-tv-keyboard] .tv-keyboard-rows{display:flex;flex-direction:column;gap:3px;min-height:0;flex:1 1 auto}
+[data-tv-keyboard] .tv-keyboard-row{flex:1 1 0;min-height:0;gap:3px;margin:0}
+.xiptv-tv [data-tv-keyboard] .tv-keyboard-row button{box-sizing:border-box;flex:1 1 0;min-height:0!important;height:clamp(16px,4.5vh,34px)!important;min-width:0!important;padding:0 2px!important;font-size:clamp(10px,2.1vh,15px)!important;line-height:1.1!important;margin:0!important;white-space:nowrap}
+[data-tv-keyboard] .tv-keyboard-row:last-child button{font-weight:600}

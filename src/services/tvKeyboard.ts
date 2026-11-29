@@ -12,7 +12,7 @@ export function openTvKeyboard(field:TextField,originalMode:string|null){
  const panel=document.createElement('div');panel.className='tv-keyboard-panel';overlay.append(panel);
  const title=document.createElement('h2');title.textContent=field.getAttribute('aria-label')||field.placeholder||'Metin girişi';panel.append(title);
  const preview=document.createElement('div');preview.className='tv-keyboard-preview';panel.append(preview);
- const rows=document.createElement('div');panel.append(rows);
+ const rows=document.createElement('div');rows.className='tv-keyboard-rows';panel.append(rows);
  const update=()=>{preview.textContent=secret?'•'.repeat(draft.length):draft||'Metin yazın';};
  const close=(commit:boolean)=>{
    window.removeEventListener('keydown',key,true);window.removeEventListener('xiptv-tv-back',back,true);
