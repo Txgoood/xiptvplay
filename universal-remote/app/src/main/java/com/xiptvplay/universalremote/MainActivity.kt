@@ -24,7 +24,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40,24,40,24) }
         setContentView(ScrollView(this).apply { addView(content) })
-        status = TextView(this).apply { text = "XIPTV Universal Remote v0.1.0 / Build 1"; textSize = 22f }
+        status = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – JVM Uyumu"; textSize = 22f }
         content.addView(status)
         host = EditText(this).apply { hint = "LG TV yerel IPv4 adresi"; setSingleLine(); setText(preferences.getString("host","")) }
         content.addView(host)
@@ -60,7 +60,7 @@ class MainActivity : Activity() {
             override fun onOpen(ws: WebSocket, response: Response) {
                 if (token != generation) { ws.cancel(); return }
                 val permissions = JSONArray(listOf("LAUNCH","LAUNCH_WEBAPP","CONTROL_INPUT_TEXT","CONTROL_MOUSE_AND_KEYBOARD","CONTROL_INPUT_TV","CONTROL_INPUT_JOYSTICK","READ_INSTALLED_APPS","READ_INPUT_DEVICE_LIST","READ_CURRENT_CHANNEL","CONTROL_TV_SCREEN","CONTROL_AUDIO","READ_RUNNING_APPS"))
-                val payload = JSONObject().put("pairingType","PROMPT").put("manifest",JSONObject().put("manifestVersion",1).put("appVersion","0.1.0").put("permissions",permissions))
+                val payload = JSONObject().put("pairingType","PROMPT").put("manifest",JSONObject().put("manifestVersion",1).put("appVersion",BuildConfig.VERSION_NAME).put("permissions",permissions))
                 preferences.getString("key_$ip",null)?.let { payload.put("client-key",it) }
                 ws.send(JSONObject().put("type","register").put("id","register").put("payload",payload).toString())
                 report("TV ekranındaki eşleştirme isteğini onaylayın.")

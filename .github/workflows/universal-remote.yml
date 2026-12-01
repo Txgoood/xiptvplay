@@ -1,4 +1,5 @@
 name: Build Universal Remote APK
+run-name: XIPTV Universal Remote v0.1.1 - Build #${{ github.run_number }} - Java Kotlin Uyumu
 on:
   push:
     branches: [feat/universal-remote]
@@ -46,9 +47,9 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee /tmp/remote-badging.txt
           grep -q "package: name='com.xiptvplay.universalremote'" /tmp/remote-badging.txt
           mkdir -p dist
-          cp "$apk" "dist/XIPTV-Universal-Remote-v0.1.0-build-${GITHUB_RUN_NUMBER}.apk"
+          cp "$apk" "dist/XIPTV-Universal-Remote-v0.1.1-build-${GITHUB_RUN_NUMBER}-JVM-Uyumu.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: XIPTV-Universal-Remote-v0.1.0-build-${{ github.run_number }}
+          name: XIPTV-Universal-Remote-v0.1.1-build-${{ github.run_number }}-JVM-Uyumu
           path: universal-remote/dist/*.apk
           if-no-files-found: error
