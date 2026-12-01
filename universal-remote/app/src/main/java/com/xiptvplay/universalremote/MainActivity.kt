@@ -67,6 +67,69 @@ class MainActivity : Activity() {
     private var channelKeys = false
     private lateinit var channelList: LinearLayout
     private lateinit var channelLabel: TextView
+    private lateinit var numberLabel: TextView
+    private var numberDraft = ""
+    private var numberJob = 0
+    private var pendingNumber: String? = null
+    private var pendingNumberUntil = 0L
+    private var lastNumberRequested: String? = null
+    private var previousNumberRequested: String? = null
+    private fun cancelNumber() {
+        numberJob++
+        pendingNumber = null
+        pendingNumberUntil = 0L
+    }
+    private fun showNumberDraft() {
+        if (::numberLabel.isInitialized) numberLabel.text = "Kanal numarası: " + numberDraft.ifBlank { "—" }
+    }
+    private fun sendNumber(number: String) {
+        val keys = ChannelNumber.keys(number)
+        if (keys.isEmpty() || !paired || !pointerReady ||
+            foregroundApp != "com.webos.app.livetv" ||
+            !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)) {
+            report("Kanal numarası için güncel canlı TV bağlantısı gerekli."); return
+        }
+        pendingNumber = null; pendingNumberUntil = 0L
+        val job = ++numberJob
+        val token = generation
+        fun sendAt(index: Int) {
+            if (job != numberJob || token != generation || !paired || !pointerReady ||
+                foregroundApp != "com.webos.app.livetv" ||
+                !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(),lastForegroundAt)) return
+            if (!pointerPacket("type:button\nname:${keys[index]}\n\n")) {
+                cancelNumber(); report("Kanal komutu gönderilemedi."); return
+            }
+            if (index + 1 < keys.size) handler.postDelayed({ sendAt(index + 1) }, 250L)
+            else {
+                if (lastNumberRequested != number) { previousNumberRequested = lastNumberRequested; lastNumberRequested = number }
+                report("Kanal $number tuşları gönderildi. TV ekranından doğrulayın.")
+            }
+        }
+        sendAt(0)
+    }
+    private fun openNumber(number: String) {
+        if (ChannelNumber.keys(number).isEmpty()) { report("1–4 haneli kanal numarası girin."); return }
+        if (!paired || !pointerReady) { report("Önce LG bağlantısını kurun."); return }
+        cancelNumber()
+        if (foregroundApp == "com.webos.app.livetv" && RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)) sendNumber(number)
+        else {
+            openLiveTv()
+            pendingNumber = number
+            pendingNumberUntil = android.os.SystemClock.elapsedRealtime() + 12000L
+        }
+    }
+    private fun saveNumberFavorite() {
+        if (ChannelNumber.keys(numberDraft).isEmpty() || !paired) { report("Önce kanal numarası girin ve LG'ye bağlanın."); return }
+        val number = numberDraft
+        val token = generation
+        if (isFavorite("channelNumber",number)) { report("Bu kanal numarası zaten favorilerde."); return }
+        val field = EditText(this).apply { setSingleLine(); setText("Kanal $number") }
+        android.app.AlertDialog.Builder(this).setTitle("Favori kanal adı").setView(field)
+            .setPositiveButton("Kaydet") { _, _ ->
+                if (token == generation && paired && !isFavorite("channelNumber",number))
+                    toggleFavorite("channelNumber",number,field.text.toString().trim().take(60).ifBlank { "Kanal $number" })
+            }.setNegativeButton("İptal",null).show()
+    }
     private var livePendingUntil = 0L
     private lateinit var appList: LinearLayout
     private lateinit var inputList: LinearLayout
@@ -192,7 +255,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Yerel Ağ Dayanıklılığı"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Akıllı Uydu Kumandası"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -426,7 +489,33 @@ class MainActivity : Activity() {
         content.addView(channelLabel)
         button("Kanal +") { changeChannel("tv/channelUp") }
         button("Kanal -") { changeChannel("tv/channelDown") }
-        button("Uydu kanallarını listele") { request("tv/getChannelList", id = "channels-" + java.util.UUID.randomUUID()) }
+        button("Uydu kanallarını listele") {
+            if (deniedUris.contains("tv/getChannelList")) report("LG kanal listesine izin vermiyor. Sayısal kumandayı kullanın.")
+            else request("tv/getChannelList", id = "channels-" + java.util.UUID.randomUUID())
+        }
+        numberLabel = TextView(this).apply { textSize = 24f }
+        content.addView(numberLabel)
+        showNumberDraft()
+        for (group in listOf(listOf("1","2","3"),listOf("4","5","6"),listOf("7","8","9"),listOf("Sil","0","Temizle"))) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (digit in group) row.addView(Button(this).apply {
+                text = digit; cardStyle(this)
+                setOnClickListener {
+                    numberDraft = when (digit) {
+                        "Sil" -> numberDraft.dropLast(1)
+                        "Temizle" -> ""
+                        else -> (numberDraft + digit).take(4)
+                    }
+                    showNumberDraft()
+                }
+            }, LinearLayout.LayoutParams(0,-2,1f))
+            content.addView(row)
+        }
+        button("Numaraya git") { openNumber(numberDraft) }
+        button("Numarayı favoriye ekle") { saveNumberFavorite() }
+        button("Önceki seçilen numaraya dön") {
+            previousNumberRequested?.let { openNumber(it) } ?: report("Henüz iki farklı kanal numarası seçilmedi.")
+        }
         channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(channelList)
         createPage("TV girişleri")
@@ -536,6 +625,7 @@ class MainActivity : Activity() {
         stopAuto()
     }
     private fun openLgHome() {
+        cancelNumber()
         clearHdmiReturn()
         armForExplicitLaunch()
         physicalMode.isChecked = false
@@ -865,6 +955,12 @@ class MainActivity : Activity() {
             physicalMode.isChecked = true
             report("LG kumanda modu etkin.")
         }
+        if (app == "com.webos.app.livetv" && pendingNumber != null &&
+            now <= pendingNumberUntil && pointerReady) {
+            val number = pendingNumber!!
+            pendingNumber = null
+            sendNumber(number)
+        }
         if (livePendingUntil > 0 && app == "com.webos.app.livetv") {
             livePendingUntil = 0L
             refreshChannel()
@@ -882,6 +978,9 @@ class MainActivity : Activity() {
             if (paired) {
                 pollForeground()
                 if (foregroundApp == "com.webos.app.livetv") refreshChannel()
+            }
+            if (pendingNumber != null && android.os.SystemClock.elapsedRealtime() > pendingNumberUntil) {
+                cancelNumber(); report("Canlı TV doğrulanamadı; numara gönderilmedi.")
             }
             if (livePendingUntil > 0 && android.os.SystemClock.elapsedRealtime() > livePendingUntil) livePendingUntil = 0L
             if (pendingRequestId != null && android.os.SystemClock.elapsedRealtime() > launchDeadline) {
@@ -908,6 +1007,9 @@ class MainActivity : Activity() {
         }
     }
     private fun clearCatalog() {
+        cancelNumber()
+        lastNumberRequested = null; previousNumberRequested = null
+        numberDraft = ""; showNumberDraft()
         requestUris.clear(); deniedUris.clear(); lastChannelReadAt = -30000L
         tvVolume = null; tvMuted = null
         if (::audioLabel.isInitialized) audioLabel.text = "LG ses durumu: bilinmiyor"
@@ -974,6 +1076,7 @@ class MainActivity : Activity() {
         request(uri, payload, "audio-command-" + java.util.UUID.randomUUID())
     }
     private fun openTvSettings() {
+        cancelNumber()
         clearHdmiReturn()
         if (!paired || !pointerReady) { report("Önce LG kumanda bağlantısını kurun."); return }
         // Quick settings may be an overlay and keep the HDMI source unchanged.
@@ -1012,6 +1115,7 @@ class MainActivity : Activity() {
         request("tv/getCurrentChannel", id = "current-channel-" + java.util.UUID.randomUUID())
     }
     private fun changeChannel(uri: String, payload: JSONObject = JSONObject()) {
+        cancelNumber()
         if (!paired) { report("Önce LG TV ile eşleştirin."); return }
         request(uri, payload)
         val token = generation
@@ -1058,6 +1162,13 @@ class MainActivity : Activity() {
             // Rejected credentials must not trigger unattended pairing loops.
             disconnect()
             report("LG eşleştirme reddedildi. Bağlantı ayarlarından LG eşleştirmesini yenileyin.")
+            return
+        }
+        if (uri == "tv/getChannelList" && denied) {
+            if (::channelList.isInitialized) {
+                channelList.removeAllViews()
+                channelList.addView(TextView(this).apply { text = "LG kanal listesine izin vermiyor (401). Sayısal kumanda ve numara favorileri kullanılabilir." })
+            }
             return
         }
         if (id.startsWith("source-")) {
@@ -1137,6 +1248,7 @@ class MainActivity : Activity() {
             "input", "hdmi" -> openHdmi(kind,id)
             "app" -> launchTarget("system.launcher/launch", JSONObject().put("id", id))
             "channel" -> changeChannel("tv/openChannel", JSONObject().put("channelId", id))
+            "channelNumber" -> openNumber(id)
         }
     }
     private fun favoriteActions(kind: String, id: String, title: String) {
@@ -1180,6 +1292,7 @@ class MainActivity : Activity() {
     }
     private fun launchTarget(uri: String, payload: JSONObject) {
         if (!paired) { report("Önce LG TV ile eşleştirin."); return }
+        cancelNumber()
         clearHdmiReturn()
         armForExplicitLaunch()
         physicalMode.isChecked = false
