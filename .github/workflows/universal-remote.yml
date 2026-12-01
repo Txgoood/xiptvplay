@@ -1,5 +1,5 @@
 name: Build Universal Remote APK
-run-name: 'Build #${{ github.run_number }} - v0.9.19 - Akilli-Uydu-Kumandasi'
+run-name: 'Build #${{ github.run_number }} - v0.9.20 - Uydu-Kanal-Gecis-Duzeltmesi'
 on:
   push:
     branches: [feat/universal-remote]
@@ -104,11 +104,11 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee /tmp/remote-badging.txt
           grep -q "package: name='com.xiptvplay.universalremote'" /tmp/remote-badging.txt
           mkdir -p dist
-          cp "$apk" "dist/XIPTV-Universal-Remote-v0.9.19-build-${GITHUB_RUN_NUMBER}-Akilli-Uydu-Kumandasi-${SIGNING_MODE}.apk"
+          cp "$apk" "dist/XIPTV-Universal-Remote-v0.9.20-build-${GITHUB_RUN_NUMBER}-Uydu-Kanal-Gecis-Duzeltmesi-${SIGNING_MODE}.apk"
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.mode == 'SIGNED'
         with:
-          name: XIPTV-Universal-Remote-v0.9.19-build-${{ github.run_number }}-Akilli-Uydu-Kumandasi-${{ steps.signing.outputs.mode }}
+          name: XIPTV-Universal-Remote-v0.9.20-build-${{ github.run_number }}-Uydu-Kanal-Gecis-Duzeltmesi-${{ steps.signing.outputs.mode }}
           path: universal-remote/dist/*.apk
           if-no-files-found: error
       - name: Remove signing material

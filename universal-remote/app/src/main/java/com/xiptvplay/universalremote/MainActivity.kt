@@ -72,6 +72,7 @@ class MainActivity : Activity() {
     private var numberJob = 0
     private var pendingNumber: String? = null
     private var pendingNumberUntil = 0L
+    private var lastNumberSequence = "yok"
     private var lastNumberRequested: String? = null
     private var previousNumberRequested: String? = null
     private fun cancelNumber() {
@@ -92,20 +93,23 @@ class MainActivity : Activity() {
         pendingNumber = null; pendingNumberUntil = 0L
         val job = ++numberJob
         val token = generation
+        lastNumberSequence = "Kanal $number hazırlanıyor"
         fun sendAt(index: Int) {
             if (job != numberJob || token != generation || !paired || !pointerReady ||
                 foregroundApp != "com.webos.app.livetv" ||
                 !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(),lastForegroundAt)) return
+            lastNumberSequence = "Kanal $number: ${index+1}/${keys.size} (${keys[index]})"
             if (!pointerPacket("type:button\nname:${keys[index]}\n\n")) {
                 cancelNumber(); report("Kanal komutu gönderilemedi."); return
             }
-            if (index + 1 < keys.size) handler.postDelayed({ sendAt(index + 1) }, 250L)
+            if (index + 1 < keys.size) handler.postDelayed({ sendAt(index + 1) }, ChannelNumber.delayAfter(keys[index], keys[index+1]))
             else {
                 if (lastNumberRequested != number) { previousNumberRequested = lastNumberRequested; lastNumberRequested = number }
                 report("Kanal $number tuşları gönderildi. TV ekranından doğrulayın.")
             }
         }
-        sendAt(0)
+        // Foreground app identity can arrive before the tuner accepts digits.
+        handler.postDelayed({ sendAt(0) }, ChannelNumber.SETTLE_MS)
     }
     private fun openNumber(number: String) {
         if (ChannelNumber.keys(number).isEmpty()) { report("1–4 haneli kanal numarası girin."); return }
@@ -255,7 +259,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Akıllı Uydu Kumandası"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Uydu Kanal Geçiş Düzeltmesi"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -301,6 +305,7 @@ class MainActivity : Activity() {
                     report("Önce LG bağlantısını kurun ve erişilebilirlik servisini açın.")
                 } else if (routeKeys) {
                     KeyProbeService.router = { name ->
+                        if (name == "BACK" || name == "UP" || name == "DOWN" || name == "LEFT" || name == "RIGHT" || name == "ENTER") cancelNumber()
                         val mapped = if (settingsRouteUntil == 0L && channelKeys && foregroundApp == "com.webos.app.livetv") when (name) {
                             "UP" -> "CHANNELUP"
                             "DOWN" -> "CHANNELDOWN"
@@ -493,6 +498,10 @@ class MainActivity : Activity() {
             if (deniedUris.contains("tv/getChannelList")) report("LG kanal listesine izin vermiyor. Sayısal kumandayı kullanın.")
             else request("tv/getChannelList", id = "channels-" + java.util.UUID.randomUUID())
         }
+        button("Sayısal kumandayı aç") { showPage("Sayısal kumanda") }
+        channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(channelList)
+        createPage("Sayısal kumanda")
         numberLabel = TextView(this).apply { textSize = 24f }
         content.addView(numberLabel)
         showNumberDraft()
@@ -500,6 +509,7 @@ class MainActivity : Activity() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             for (digit in group) row.addView(Button(this).apply {
                 text = digit; cardStyle(this)
+                minimumHeight = dp(42); setPadding(dp(8),0,dp(8),0)
                 setOnClickListener {
                     numberDraft = when (digit) {
                         "Sil" -> numberDraft.dropLast(1)
@@ -516,8 +526,6 @@ class MainActivity : Activity() {
         button("Önceki seçilen numaraya dön") {
             previousNumberRequested?.let { openNumber(it) } ?: report("Henüz iki farklı kanal numarası seçilmedi.")
         }
-        channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(channelList)
         createPage("TV girişleri")
         button("Girişleri yenile") { request("tv/getExternalInputList") }
         button("TV Box HDMI girişine dön") { returnToBox() }
@@ -575,6 +583,7 @@ class MainActivity : Activity() {
         currentPage = name
         if (name == "Bağlantı tanılama") refreshDiagnostics()
         if (name == "Favoriler") renderFavorites()
+        if (name == "Sayısal kumanda") showNumberDraft()
         if (name == "TV girişleri") renderInputs()
         if (name == "LG TV ayarları" && paired) refreshAudio()
         if (name == "Magic Remote ve klavye") { stopAuto(); physicalMode.isChecked = false }
@@ -646,7 +655,8 @@ class MainActivity : Activity() {
     }
     @Deprecated("Legacy back handling for Android TV")
     override fun onBackPressed() {
-        if (currentPage.isNotBlank()) showDashboard() else super.onBackPressed()
+        if (currentPage == "Sayısal kumanda") showPage("Uydu ve kanallar")
+        else if (currentPage.isNotBlank()) showDashboard() else super.onBackPressed()
     }
     private fun discover() {
         discoverButton.isEnabled = false
@@ -897,6 +907,7 @@ class MainActivity : Activity() {
             "Yetki reddedilen komutlar: " + deniedUris.sorted().joinToString().ifBlank { "yok" },
             "Bağlantı türü: doğrudan yerel ağ (internet gerektirmez)",
             "Alternatif LG adresleri: " + recoveryCandidates.joinToString().ifBlank { "yok" },
+            "Son sayısal komut: $lastNumberSequence",
             "Son durum: $lastDiagnosticStatus"
         ).joinToString("\n")
     }
