@@ -9,7 +9,7 @@ class KeyProbeService : AccessibilityService() {
         private var instance: KeyProbeService? = null
         private var activityOwnsConnection = false
         internal fun suspendStandby() { activityOwnsConnection = true; instance?.standby?.stop() }
-        internal fun resumeStandby() { activityOwnsConnection = false; refreshStandby() }
+        internal fun resumeStandby(source: String? = null) { activityOwnsConnection = false; instance?.updateStandby(source) }
         internal fun refreshStandby() { instance?.updateStandby() }
         @Volatile internal var observer: ((String) -> Unit)? = null
         @Volatile internal var router: ((String) -> Boolean)? = null
@@ -22,10 +22,10 @@ class KeyProbeService : AccessibilityService() {
     }
     private val consumed = mutableSetOf<Int>()
     private lateinit var standby: StandbyConnection
-    private fun updateStandby() {
+    private fun updateStandby(source: String? = null) {
         if (!::standby.isInitialized) return
         if (activityOwnsConnection || !getSharedPreferences("tv", MODE_PRIVATE).getBoolean("standby_enabled", false)) standby.stop()
-        else standby.start()
+        else standby.start(source)
     }
     override fun onServiceConnected() {
         super.onServiceConnected()

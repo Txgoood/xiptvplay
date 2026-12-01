@@ -98,7 +98,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Bağlantı Dayanıklılığı"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Arka Plan Kumanda Devri"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -113,7 +113,7 @@ class MainActivity : Activity() {
         discoverButton = Button(this).apply { text = "LG televizyonları otomatik bul"; setOnClickListener { discover() } }
         content.addView(discoverButton)
         val standby = CheckBox(this).apply {
-            text = "TV Box açıldığında LG bağlantısını arka planda hazırla"
+            text = "Arka planda LG bağlantısı ve etkin kumanda oturumu"
             isChecked = preferences.getBoolean("standby_enabled", false)
             setOnCheckedChangeListener { _, enabled ->
                 preferences.edit().putBoolean("standby_enabled", enabled).apply()
@@ -1050,5 +1050,10 @@ class MainActivity : Activity() {
     private fun key(name: String) {
         pointerPacket("type:button\nname:$name\n\n")
     }
-    override fun onDestroy() { KeyProbeService.clearRoute(); KeyProbeService.observer = null; stopped = true; handler.removeCallbacksAndMessages(null); generation++; paired = false; pointerReady = false; pointer?.cancel(); control?.cancel(); discoveryExecutor.shutdownNow(); client.dispatcher.executorService.shutdown(); KeyProbeService.resumeStandby(); super.onDestroy() }
+    override fun onDestroy() {
+        val handoff = if (!isChangingConfigurations && autoArmed && routeKeys && KeyProbeService.router != null &&
+            paired && pointerReady && preferences.getBoolean("standby_enabled", false) &&
+            BackgroundRouteSafety.valid(foregroundApp, boxApp, android.os.SystemClock.elapsedRealtime(), lastForegroundAt))
+            foregroundApp else null
+        KeyProbeService.clearRoute(); KeyProbeService.observer = null; stopped = true; handler.removeCallbacksAndMessages(null); generation++; paired = false; pointerReady = false; pointer?.cancel(); control?.cancel(); discoveryExecutor.shutdownNow(); client.dispatcher.executorService.shutdown(); KeyProbeService.resumeStandby(handoff); super.onDestroy() }
 }

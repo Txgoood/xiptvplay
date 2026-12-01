@@ -8,24 +8,81 @@ import org.json.JSONObject
 import org.json.JSONArray
 import java.util.concurrent.TimeUnit
 
-/** Optional idle connection only. Never captures keys or launches TV content. */
+/** Optional idle connection; routing only after an explicit, fresh activity handoff. */
 internal class StandbyConnection(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("tv", Context.MODE_PRIVATE)
     private val handler = Handler(Looper.getMainLooper())
     private val client = OkHttpClient.Builder().pingInterval(25, TimeUnit.SECONDS).build()
     private var socket: WebSocket? = null
     private var enabled = false
+    private var pointer: WebSocket? = null
+    private var pointerReady = false
+    private var grant: String? = null
+    private var grantUntil = 0L
+    private var routed = false
+    private var source = ""
+    private var sourceAt = 0L
+    private var box = ""
+    private var pollId: String? = null
+    private var pollAt = 0L
+    private var controlReady = false
+    private val poll = object : Runnable {
+        override fun run() {
+            if (!enabled || !controlReady) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (routed && !BackgroundRouteSafety.valid(source, box, now, sourceAt)) revoke()
+            if (grant != null && now > grantUntil) grant = null
+            if (routed || grant != null) {
+                if (pollId == null || now - pollAt >= 6000L) {
+                    val id = "standby-source-" + java.util.UUID.randomUUID()
+                    pollId = id; pollAt = now
+                    send("com.webos.applicationManager/getForegroundAppInfo", id)
+                }
+                handler.postDelayed(this, 2000L)
+            }
+        }
+    }
+    private fun send(uri: String, id: String, payload: JSONObject = JSONObject()): Boolean =
+        socket?.send(JSONObject().put("type","request").put("id",id).put("uri","ssap://$uri").put("payload",payload).toString()) == true
+    private fun revoke() {
+        if (routed) KeyProbeService.clearRoute()
+        routed = false; grant = null; sourceAt = 0L; pollId = null
+        pointerReady = false; pointer?.cancel(); pointer = null
+        handler.removeCallbacks(poll)
+    }
+    private fun maybeRoute() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (routed || !pointerReady || grant != source || now > grantUntil ||
+            !BackgroundRouteSafety.valid(source, box, now, sourceAt)) return
+        grant = null; routed = true
+        KeyProbeService.router = { name ->
+            val mapped = if (prefs.getBoolean("channel_keys", false) && source == "com.webos.app.livetv") when(name) {
+                "UP" -> "CHANNELUP"; "DOWN" -> "CHANNELDOWN"; else -> name
+            } else name
+            val ws = pointer
+            routed && pointerReady && BackgroundRouteSafety.valid(source, box, android.os.SystemClock.elapsedRealtime(), sourceAt) &&
+                ws != null && ws.queueSize() <= 8192L && ws.send("type:button\\nname:$mapped\\n\\n")
+        }
+        KeyProbeService.onExit = { reason ->
+            revoke()
+            if ((reason == "HOME" || reason == "Uzun Geri basışı") && BackgroundRouteSafety.validBox(box))
+                send("system.launcher/launch", "standby-return", JSONObject().put("id", box))
+        }
+    }
     private var generation = 0
     private var attempt = 0
     private val retry = Runnable { connect() }
-    fun start() {
+    fun start(source: String? = null) {
         if (enabled) return
+        grant = source
+        grantUntil = android.os.SystemClock.elapsedRealtime() + 15000L
         enabled = true
         attempt = 0
         connect()
     }
     fun stop() {
         enabled = false
+        revoke(); controlReady = false
         generation++
         handler.removeCallbacksAndMessages(null)
         socket?.cancel()
@@ -43,6 +100,7 @@ internal class StandbyConnection(context: Context) {
         val p = ip.split(".").map { it.toIntOrNull() ?: -1 }
         if (key.isBlank() || p.size != 4 || p.any { it !in 0..255 } ||
             !(p[0] == 10 || p[0] == 192 && p[1] == 168 || p[0] == 172 && p[1] in 16..31)) return
+        box = prefs.getString("box_app_$ip", "") ?: ""
         val token = ++generation
         socket = client.newWebSocket(Request.Builder().url("ws://$ip:3000").build(), object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
@@ -61,9 +119,39 @@ internal class StandbyConnection(context: Context) {
                     val msg = try { JSONObject(text) } catch (_: Exception) { return@post }
                     if (msg.optString("type") == "registered") {
                         registered = true
+                        controlReady = true
                         attempt = 0
+                        if (grant != null && BackgroundRouteSafety.validBox(box)) {
+                            send("com.webos.service.networkinput/getPointerInputSocket", "standby-pointer")
+                            handler.removeCallbacks(poll); handler.post(poll)
+                        }
                     } else if (msg.optString("type") == "error" || msg.optJSONObject("payload")?.optString("pairingType") == "PROMPT") {
-                        stop()
+                        if (!registered) stop() else revoke()
+                    } else if (registered) {
+                        val payload = msg.optJSONObject("payload") ?: JSONObject()
+                        val id = msg.optString("id")
+                        if (id == pollId) {
+                            pollId = null
+                            source = payload.optString("appId")
+                            sourceAt = android.os.SystemClock.elapsedRealtime()
+                            if (!BackgroundRouteSafety.valid(source, box, sourceAt, sourceAt) || (grant != null && grant != source)) revoke()
+                            else maybeRoute()
+                        } else if (id == "standby-pointer" && grant != null) {
+                            val url = payload.optString("socketPath")
+                            val req = try { Request.Builder().url(url).build() } catch (_: Exception) { null }
+                            if (req == null || req.url.host != ip || req.url.port !in listOf(3000,3001)) { revoke(); return@post }
+                            pointer = client.newWebSocket(req, object : WebSocketListener() {
+                                override fun onOpen(webSocket: WebSocket, response: Response) {
+                                    handler.post {
+                                        if (!enabled || token != generation || pointer !== webSocket || grant == null) { webSocket.cancel(); return@post }
+                                        pointerReady = true; maybeRoute()
+                                    }
+                                }
+                                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { handler.post { if (token == generation && pointer === webSocket) revoke() } }
+                                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { handler.post { if (token == generation && pointer === webSocket) revoke() } }
+                                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }
+                            })
+                        }
                     }
                 }
             }
@@ -75,6 +163,7 @@ internal class StandbyConnection(context: Context) {
     private fun failed(token: Int) {
         if (!enabled || token != generation) return
         generation++
+        revoke(); controlReady = false
         socket?.cancel(); socket = null
         attempt = (attempt + 1).coerceAtMost(6)
         handler.removeCallbacks(retry)
