@@ -87,7 +87,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Android Uyumluluk Düzeltmesi"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – LG Kumanda Sürekliliği"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -141,7 +141,12 @@ class MainActivity : Activity() {
                         if (autoArmed && !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)) false
                         else pointerPacket("type:button\nname:$mapped\n\n")
                     }
-                    KeyProbeService.onExit = { reason -> runOnUiThread { lastRouteExit = reason; stopAuto(); routeKeys = false; physicalMode.isChecked = false; report("Google TV tuş modu geri yüklendi: $reason") } }
+                    KeyProbeService.onExit = { reason -> runOnUiThread {
+                        lastRouteExit = reason
+                        stopAuto(); routeKeys = false; physicalMode.isChecked = false
+                        if (reason == "HOME" || reason == "Uzun Geri basışı") returnToBox()
+                        else report("Google TV tuş modu geri yüklendi: $reason")
+                    } }
                 } else {
                     KeyProbeService.clearRoute()
                 }
@@ -385,6 +390,7 @@ class MainActivity : Activity() {
             "Bağlantı tanılama" to { showPage("Bağlantı tanılama") },
             "Google TV ana ekranı" to {
                 stopAuto(); physicalMode.isChecked = false
+                returnToBox()
                 startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME))
             }
         )
@@ -400,6 +406,13 @@ class MainActivity : Activity() {
                 row.addView(card, LinearLayout.LayoutParams(0,dp(96),1f).apply { setMargins(dp(6),dp(6),dp(6),dp(6)) })
             }
         }
+    }
+    private fun returnToBox() {
+        if (!paired || !boxApp.matches(Regex("com\\.webos\\.app\\.hdmi[1-9][0-9]*"))) {
+            report("TV Box HDMI dönüşü için LG bağlantısı ve HDMI kaydı gerekli.")
+            return
+        }
+        launchTarget("system.launcher/launch", JSONObject().put("id", boxApp))
     }
     private fun openLgHome() {
         physicalMode.isChecked = false
@@ -739,7 +752,7 @@ class MainActivity : Activity() {
         }
     }
     private fun clearCatalog() {
-        requestUris.clear(); deniedUris.clear()
+        requestUris.clear(); deniedUris.clear(); lastChannelReadAt = -30000L
         tvVolume = null; tvMuted = null
         if (::audioLabel.isInitialized) audioLabel.text = "LG ses durumu: bilinmiyor"
         if (::channelList.isInitialized) channelList.removeAllViews()
@@ -809,7 +822,11 @@ class MainActivity : Activity() {
         if (autoArmed && KeyProbeService.connected) physicalMode.isChecked = true
         key("MENU")
     }
+    private var lastChannelReadAt = -30000L
     private fun refreshChannel() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastChannelReadAt < 30000L) return
+        lastChannelReadAt = now
         request("tv/getCurrentChannel", id = "current-channel-" + java.util.UUID.randomUUID())
     }
     private fun changeChannel(uri: String, payload: JSONObject = JSONObject()) {

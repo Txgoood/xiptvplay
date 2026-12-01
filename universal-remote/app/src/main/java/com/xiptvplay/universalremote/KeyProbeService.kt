@@ -40,13 +40,8 @@ class KeyProbeService : AccessibilityService() {
         exit?.invoke(reason)
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Never inspect screen content.
-        // Launcher transition is a conservative fallback for HOME events
-        // intercepted by the operating system before accessibility.
-        if (router != null && event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val pkg = event.packageName?.toString().orEmpty()
-            if (pkg == "com.google.android.tvlauncher" || pkg == "com.google.android.apps.tv.launcherx" || pkg == "com.android.tv.launcher") exitRoute("Android başlatıcı ekranı")
-        }
+        // Android's background launcher is not evidence of an LG source change.
+        // Explicit HOME, long BACK and fresh LG source checks govern routing.
     }
     override fun onInterrupt() { exitRoute("Erişilebilirlik kesintisi") }
     override fun onDestroy() { if (::standby.isInitialized) standby.dispose(); if (instance === this) instance = null; connected = false; exitRoute("Erişilebilirlik servisi kapandı"); consumed.clear(); super.onDestroy() }
@@ -54,7 +49,7 @@ class KeyProbeService : AccessibilityService() {
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_UP && consumed.remove(code)) return true
         if (code == KeyEvent.KEYCODE_HOME || code == KeyEvent.KEYCODE_POWER) {
-            if (event.action == KeyEvent.ACTION_DOWN) exitRoute("HOME veya POWER")
+            if (event.action == KeyEvent.ACTION_DOWN) exitRoute(if (code == KeyEvent.KEYCODE_HOME) "HOME" else "POWER")
             return false
         }
         val name = RemoteKeyMap.name(code) ?: return false
