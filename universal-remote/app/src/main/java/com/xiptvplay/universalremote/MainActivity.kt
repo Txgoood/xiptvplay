@@ -27,6 +27,9 @@ class MainActivity : Activity() {
     private lateinit var physicalMode: ToggleButton
     private var routeKeys = false
     private var foregroundApp = ""
+    private lateinit var channelList: LinearLayout
+    private lateinit var channelLabel: TextView
+    private var livePendingUntil = 0L
     private lateinit var appList: LinearLayout
     private lateinit var inputList: LinearLayout
     private var pendingLaunch: String? = null
@@ -53,7 +56,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40,24,40,24) }
         setContentView(ScrollView(this).apply { addView(content) })
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – LG Uygulama Yönetimi"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Uydu ve Kanal Yönetimi"; textSize = 22f }
         content.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         content.addView(status)
@@ -122,8 +125,17 @@ class MainActivity : Activity() {
         content.addView(row)
         button("Aşağı") { key("DOWN") }
         button("Geri") { key("BACK") }
-        button("Kanal +") { request("tv/channelUp") }
-        button("Kanal -") { request("tv/channelDown") }
+        button("Canlı TV / Uydu") {
+            launchTarget("system.launcher/launch", JSONObject().put("id", "com.webos.app.livetv"))
+            if (paired) livePendingUntil = android.os.SystemClock.elapsedRealtime() + 12000
+        }
+        channelLabel = TextView(this).apply { text = "Aktif kanal: bilinmiyor"; textSize = 18f }
+        content.addView(channelLabel)
+        button("Kanal +") { changeChannel("tv/channelUp") }
+        button("Kanal -") { changeChannel("tv/channelDown") }
+        button("Uydu kanallarını listele") { request("tv/getChannelList", id = "channels-" + java.util.UUID.randomUUID()) }
+        channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(channelList)
         button("Girişleri yenile") { request("tv/getExternalInputList") }
         inputList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(inputList)
@@ -178,6 +190,7 @@ class MainActivity : Activity() {
         openConnection(ip)
     }
     private fun disconnect() {
+        clearCatalog()
         stopAuto()
         routeKeys = false; physicalMode.isChecked = false; KeyProbeService.clearRoute()
         stopped = true; generation++
@@ -242,6 +255,13 @@ class MainActivity : Activity() {
                     } else if (msg.optString("type") == "error" || (payload.has("returnValue") && !payload.optBoolean("returnValue"))) {
                         val id = msg.optString("id")
                         runOnUiThread { if (token == generation) handleRequestError(id, msg.optString("error", payload.optString("errorText", "Komut desteklenmiyor"))) }
+                    } else if (msg.optString("id").startsWith("channels-") && payload.has("channelList")) {
+                        val items = payload.optJSONArray("channelList") ?: JSONArray()
+                        runOnUiThread { if (token == generation) renderChannels(items) }
+                    } else if (msg.optString("id").startsWith("current-channel-")) {
+                        val number = payload.optString("channelNumber")
+                        val name = payload.optString("channelName")
+                        runOnUiThread { if (token == generation) channelLabel.text = "Aktif kanal: " + listOf(number, name).filter { it.isNotBlank() }.joinToString(" – ").ifBlank { "bilinmiyor" } }
                     } else if (payload.has("appId") && msg.optString("id").startsWith("source-")) {
                         val app = payload.optString("appId")
                         runOnUiThread { if (token == generation && app.isNotBlank()) updateForeground(app) }
@@ -281,6 +301,11 @@ class MainActivity : Activity() {
         if (app == boxApp && boxApp.isNotBlank()) {
             physicalMode.isChecked = false
         }
+        if (livePendingUntil > 0 && app == "com.webos.app.livetv") {
+            livePendingUntil = 0L
+            refreshChannel()
+            request("tv/getChannelList", id = "channels-" + java.util.UUID.randomUUID())
+        }
         if (pendingLaunch == app) {
             pendingLaunch = null
             pendingRequestId = null
@@ -290,7 +315,11 @@ class MainActivity : Activity() {
     }
     private val sourcePoll = object : Runnable {
         override fun run() {
-            if (paired) request("com.webos.applicationManager/getForegroundAppInfo")
+            if (paired) {
+                request("com.webos.applicationManager/getForegroundAppInfo")
+                if (foregroundApp == "com.webos.app.livetv") refreshChannel()
+            }
+            if (livePendingUntil > 0 && android.os.SystemClock.elapsedRealtime() > livePendingUntil) livePendingUntil = 0L
             if (pendingLaunch != null && android.os.SystemClock.elapsedRealtime() > launchDeadline) {
                 pendingLaunch = null; pendingRequestId = null; physicalMode.isChecked = false
                 report("LG uygulama açılışı doğrulanamadı. Tekrar deneyin.")
@@ -303,10 +332,47 @@ class MainActivity : Activity() {
         }
     }
     private fun clearCatalog() {
+        if (::channelList.isInitialized) channelList.removeAllViews()
+        if (::channelLabel.isInitialized) channelLabel.text = "Aktif kanal: bilinmiyor"
+        livePendingUntil = 0L
         if (::appList.isInitialized) appList.removeAllViews()
         if (::inputList.isInitialized) inputList.removeAllViews()
         pendingLaunch = null; pendingRequestId = null
         appListRequestId = null; fallbackListRequestId = null
+    }
+    private fun refreshChannel() {
+        request("tv/getCurrentChannel", id = "current-channel-" + java.util.UUID.randomUUID())
+    }
+    private fun changeChannel(uri: String, payload: JSONObject = JSONObject()) {
+        if (!paired) { report("Önce LG TV ile eşleştirin."); return }
+        request(uri, payload)
+        val token = generation
+        handler.postDelayed({ if (paired && token == generation) refreshChannel() }, 900)
+    }
+    private fun renderChannels(items: JSONArray) {
+        channelList.removeAllViews()
+        val entries = linkedMapOf<String, String>()
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val id = item.optString("channelId")
+            if (id.isBlank() || entries.containsKey(id)) continue
+            val label = listOf(item.optString("channelNumber"), item.optString("channelName")).filter { it.isNotBlank() }.joinToString(" – ")
+            entries[id] = label.ifBlank { id }
+        }
+        channelList.addView(TextView(this).apply { text = "TV kanalları: ${entries.size}" })
+        if (entries.isEmpty()) return
+        val labels = entries.values.toList()
+        val ids = entries.keys.toList()
+        channelList.addView(Button(this).apply {
+            text = "Kanal seç (${entries.size})"
+            setOnClickListener {
+                val token = generation
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle("TV kanalları")
+                    .setItems(labels.toTypedArray()) { _, index ->
+                        if (paired && token == generation) changeChannel("tv/openChannel", JSONObject().put("channelId", ids[index]))
+                    }.setNegativeButton("İptal", null).show()
+            }
+        })
     }
     private fun loadApps() {
         if (!paired) { report("Önce LG TV ile eşleştirin."); return }
@@ -326,7 +392,7 @@ class MainActivity : Activity() {
                 physicalMode.isChecked = false
                 report("LG açılış hatası: $error")
             }
-            else -> if (!id.startsWith("source-")) report("LG hatası: $error")
+            else -> if (!id.startsWith("source-") && !id.startsWith("current-channel-")) report("LG hatası: $error")
         }
     }
     private fun renderCatalog(items: JSONArray, isInput: Boolean) {
