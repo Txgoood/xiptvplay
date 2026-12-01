@@ -81,7 +81,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – webOS Protokol Kararlılığı"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Kumanda Güvenliği"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -131,7 +131,8 @@ class MainActivity : Activity() {
                             "DOWN" -> "CHANNELDOWN"
                             else -> name
                         } else name
-                        pointerPacket("type:button\nname:$mapped\n\n")
+                        if (autoArmed && !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)) false
+                        else pointerPacket("type:button\nname:$mapped\n\n")
                     }
                     KeyProbeService.onExit = { runOnUiThread { stopAuto(); routeKeys = false; physicalMode.isChecked = false; report("Google TV tuş modu geri yüklendi.") } }
                 } else {
@@ -663,7 +664,7 @@ class MainActivity : Activity() {
                 pendingLaunch = null; pendingRequestId = null; physicalMode.isChecked = false
                 report("LG geçiş komutu zaman aşımına uğradı. Tekrar deneyin.")
             }
-            if (autoArmed && android.os.SystemClock.elapsedRealtime() - lastForegroundAt > 10000) {
+            if (autoArmed && !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)) {
                 stopAuto()
                 physicalMode.isChecked = false
             }

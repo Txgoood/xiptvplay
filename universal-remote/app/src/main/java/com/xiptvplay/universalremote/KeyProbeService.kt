@@ -61,9 +61,10 @@ class KeyProbeService : AccessibilityService() {
         if (event.action != KeyEvent.ACTION_DOWN) return false
         observer?.invoke("Tuş testi: " + KeyEvent.keyCodeToString(code))
         if (code == KeyEvent.KEYCODE_BACK && event.repeatCount > 0 && consumed.contains(code)) {
-            exitRoute()
+            if (RouteSafety.longBack(event.eventTime - event.downTime)) exitRoute()
             return true
         }
+        if (event.repeatCount > 0 && !consumed.contains(code)) return false
         val send = router ?: return consumed.contains(code)
         if (try { send(name) } catch (_: Exception) { false }) {
             consumed.add(code)
