@@ -1,1 +1,1 @@
-<resources><string name="key_probe_description">Yalnızca desteklenen kumanda yön ve geri tuşlarının algılanmasını test eder. Tuşları engellemez, metin veya ekran içeriği okumaz.</string></resources>
+<resources><string name="key_probe_description">LG modu elle açıldığında yalnızca yön, OK ve geri tuşlarını eşleştirilmiş televizyona aktarır. Geri uzun basma modu kapatır. Ekran içeriği veya yazı okumaz.</string></resources>

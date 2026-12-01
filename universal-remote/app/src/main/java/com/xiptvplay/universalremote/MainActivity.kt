@@ -2,7 +2,6 @@ package com.xiptvplay.universalremote
 
 import android.app.Activity
 import android.os.Bundle
-import android.view.KeyEvent
 import android.os.Handler
 import android.os.Looper
 import android.widget.*
@@ -41,7 +40,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40,24,40,24) }
         setContentView(ScrollView(this).apply { addView(content) })
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Fiziksel Kumanda Testi"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Arka Plan Kumanda"; textSize = 22f }
         content.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         content.addView(status)
@@ -64,13 +63,16 @@ class MainActivity : Activity() {
             textOff = "LG tuş modu KAPALI"
             isChecked = false
             setOnCheckedChangeListener { _, enabled ->
-                routeKeys = enabled && paired && pointerReady
+                routeKeys = enabled && paired && pointerReady && KeyProbeService.connected
                 if (enabled && !routeKeys) {
                     isChecked = false
-                    report("Önce LG kumanda bağlantısını kurun.")
+                    report("Önce LG bağlantısını kurun ve erişilebilirlik servisini açın.")
                 } else if (routeKeys) {
-                    request("com.webos.applicationManager/getForegroundAppInfo")
+                    KeyProbeService.router = { name -> paired && pointerReady && pointer?.send("type:button\nname:$name\n\n") == true }
+                    KeyProbeService.onExit = { runOnUiThread { routeKeys = false; physicalMode.isChecked = false; report("Google TV tuş modu geri yüklendi.") } }
                     key("HOME")
+                } else {
+                    KeyProbeService.clearRoute()
                 }
             }
         }
@@ -125,6 +127,7 @@ class MainActivity : Activity() {
         }
     }
     private fun connect() {
+        routeKeys = false; physicalMode.isChecked = false; KeyProbeService.clearRoute()
         val ip = host.text.toString().trim()
         retryTask?.let { handler.removeCallbacks(it) }; retryTask = null
         retryCount = 0
@@ -132,7 +135,7 @@ class MainActivity : Activity() {
         openConnection(ip)
     }
     private fun disconnect() {
-        routeKeys = false; physicalMode.isChecked = false
+        routeKeys = false; physicalMode.isChecked = false; KeyProbeService.clearRoute()
         stopped = true; generation++
         retryTask?.let { handler.removeCallbacks(it) }; retryTask = null
         paired = false; pointerReady = false
@@ -141,7 +144,7 @@ class MainActivity : Activity() {
     }
     private fun recover(token: Int, reason: String) = runOnUiThread {
         if (isDestroyed || isFinishing || stopped || token != generation || retryTask != null) return@runOnUiThread
-        routeKeys = false; physicalMode.isChecked = false
+        routeKeys = false; physicalMode.isChecked = false; KeyProbeService.clearRoute()
         paired = false; pointerReady = false
         generation++
         pointer?.cancel(); pointer = null; control?.cancel(); control = null
@@ -224,22 +227,5 @@ class MainActivity : Activity() {
     private fun key(name: String) {
         if(!paired || !pointerReady || pointer?.send("type:button\nname:$name\n\n") != true) report("Kumanda bağlantısı hazır değil")
     }
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (!routeKeys || !paired || !pointerReady) return super.dispatchKeyEvent(event)
-        val name = RemoteKeyMap.name(event.keyCode) ?: return super.dispatchKeyEvent(event)
-        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) {
-            routeKeys = false
-            physicalMode.isChecked = false
-            report("Google TV tuş modu geri yüklendi.")
-            return true
-        }
-        if (event.action == KeyEvent.ACTION_DOWN) key(name)
-        return true
-    }
-    override fun onStop() {
-        routeKeys = false
-        physicalMode.isChecked = false
-        super.onStop()
-    }
-    override fun onDestroy() { KeyProbeService.observer = null; stopped = true; handler.removeCallbacksAndMessages(null); generation++; paired = false; pointerReady = false; pointer?.cancel(); control?.cancel(); discoveryExecutor.shutdownNow(); client.dispatcher.executorService.shutdown(); super.onDestroy() }
+    override fun onDestroy() { KeyProbeService.clearRoute(); KeyProbeService.observer = null; stopped = true; handler.removeCallbacksAndMessages(null); generation++; paired = false; pointerReady = false; pointer?.cancel(); control?.cancel(); discoveryExecutor.shutdownNow(); client.dispatcher.executorService.shutdown(); super.onDestroy() }
 }
