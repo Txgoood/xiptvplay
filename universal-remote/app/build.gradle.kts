@@ -15,7 +15,7 @@ android {
   minSdk = 23
   targetSdk = 35
   versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 1
-  versionName = "0.9.1"
+  versionName = "0.9.2"
  }
 }
 kotlin { jvmToolchain(17) }

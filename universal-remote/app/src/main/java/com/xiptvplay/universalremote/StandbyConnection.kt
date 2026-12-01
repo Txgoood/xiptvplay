@@ -31,6 +31,11 @@ internal class StandbyConnection(context: Context) {
         socket?.cancel()
         socket = null
     }
+    fun dispose() {
+        stop()
+        client.dispatcher.executorService.shutdown()
+        client.connectionPool.evictAll()
+    }
     private fun connect() {
         if (!enabled) return
         val ip = prefs.getString("host", "") ?: ""
@@ -46,7 +51,7 @@ internal class StandbyConnection(context: Context) {
                     val permissions = JSONArray(listOf("LAUNCH","LAUNCH_WEBAPP","CONTROL_INPUT_TEXT","CONTROL_MOUSE_AND_KEYBOARD","CONTROL_INPUT_TV","CONTROL_INPUT_JOYSTICK","READ_INSTALLED_APPS","READ_INPUT_DEVICE_LIST","READ_CURRENT_CHANNEL","CONTROL_TV_SCREEN","CONTROL_AUDIO","READ_RUNNING_APPS","CONTROL_POWER"))
                     val manifest = JSONObject().put("manifestVersion",1).put("appVersion",BuildConfig.VERSION_NAME).put("permissions",permissions)
                     ws.send(JSONObject().put("type","register").put("id","standby-register").put("payload",JSONObject().put("client-key",key).put("manifest",manifest)).toString())
-                    handler.postDelayed({ if (enabled && token == generation && attempt >= 0) { if (!registered) failed(token) } }, 10000)
+                    handler.postDelayed({ if (enabled && token == generation && !registered) failed(token) }, 10000)
                 }
             }
             private var registered = false

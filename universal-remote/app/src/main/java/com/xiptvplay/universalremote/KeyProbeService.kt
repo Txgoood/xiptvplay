@@ -49,7 +49,7 @@ class KeyProbeService : AccessibilityService() {
         }
     }
     override fun onInterrupt() { exitRoute() }
-    override fun onDestroy() { if (::standby.isInitialized) standby.stop(); if (instance === this) instance = null; connected = false; exitRoute(); consumed.clear(); super.onDestroy() }
+    override fun onDestroy() { if (::standby.isInitialized) standby.dispose(); if (instance === this) instance = null; connected = false; exitRoute(); consumed.clear(); super.onDestroy() }
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_UP && consumed.remove(code)) return true
@@ -64,8 +64,8 @@ class KeyProbeService : AccessibilityService() {
             exitRoute()
             return true
         }
-        val send = router ?: return false
-        if (send(name)) {
+        val send = router ?: return consumed.contains(code)
+        if (try { send(name) } catch (_: Exception) { false }) {
             consumed.add(code)
             return true
         }

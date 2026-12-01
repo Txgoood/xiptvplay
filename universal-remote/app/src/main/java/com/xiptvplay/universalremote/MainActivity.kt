@@ -22,6 +22,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var retryCount = 0
     private var retryTask: Runnable? = null
+    private var connectionTimeout: Runnable? = null
     private var activeIp = ""
     private var stopped = false
     private lateinit var physicalMode: ToggleButton
@@ -73,7 +74,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Kalıcı APK İmzası"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Kararlılık Denetimi"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -122,7 +123,7 @@ class MainActivity : Activity() {
                             "DOWN" -> "CHANNELDOWN"
                             else -> name
                         } else name
-                        paired && pointerReady && pointer?.send("type:button\nname:$mapped\n\n") == true
+                        pointerPacket("type:button\nname:$mapped\n\n")
                     }
                     KeyProbeService.onExit = { runOnUiThread { stopAuto(); routeKeys = false; physicalMode.isChecked = false; report("Google TV tuş modu geri yüklendi.") } }
                 } else {
@@ -417,6 +418,7 @@ class MainActivity : Activity() {
         stopAuto()
         routeKeys = false; physicalMode.isChecked = false; KeyProbeService.clearRoute()
         val ip = host.text.toString().trim()
+        cancelConnectionTimeout()
         retryTask?.let { handler.removeCallbacks(it) }; retryTask = null
         retryCount = 0
         stopped = false
@@ -436,6 +438,8 @@ class MainActivity : Activity() {
     }
     private fun recover(token: Int, reason: String) = runOnUiThread {
         if (isDestroyed || isFinishing || stopped || token != generation || retryTask != null) return@runOnUiThread
+        cancelConnectionTimeout()
+        clearCatalog()
         stopAuto()
         routeKeys = false; physicalMode.isChecked = false; KeyProbeService.clearRoute()
         paired = false; pointerReady = false
@@ -459,7 +463,6 @@ class MainActivity : Activity() {
         }
         clearCatalog()
         activeIp = ip
-        renderFavorites()
         boxApp = preferences.getString("box_app_$ip", "") ?: ""
         foregroundApp = ""
         lastForegroundAt = 0L
@@ -467,6 +470,7 @@ class MainActivity : Activity() {
         paired = false; pointerReady = false; pointer?.cancel(); pointer = null; control?.cancel()
         renderFavorites()
         report("LG bağlantısı kuruluyor...")
+        scheduleConnectionTimeout(token, 60000L)
         control = client.newWebSocket(Request.Builder().url("ws://$ip:3000").build(), object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
                 if (token != generation) { ws.cancel(); return }
@@ -486,6 +490,7 @@ class MainActivity : Activity() {
                         val saved = payload.optString("client-key")
                         preferences.edit().putString("host",ip).apply { if(saved.isNotBlank()) putString("key_$ip",saved) }.apply()
                         report("LG eşleştirildi; kumanda bağlantısı kuruluyor.")
+                        runOnUiThread { if (token == generation) scheduleConnectionTimeout(token, 15000L) }
                         request("com.webos.service.networkinput/getPointerInputSocket")
                         request("com.webos.applicationManager/getForegroundAppInfo")
                         runOnUiThread { if (token == generation) { loadApps(); request("tv/getExternalInputList") } }
@@ -509,9 +514,10 @@ class MainActivity : Activity() {
                     } else if (payload.has("socketPath")) {
                         val url = payload.getString("socketPath")
                         val parsed = url.toHttpUrlOrNullCompat()
-                        if (parsed == null || parsed.host != ip || parsed.port !in listOf(3000,3001)) { report("Beklenmeyen kumanda adresi"); return }
+                        if (parsed == null || parsed.host != ip || parsed.port !in listOf(3000,3001)) { recover(token, "Beklenmeyen kumanda adresi"); return }
+                        if (pointer != null) return
                         pointer = client.newWebSocket(Request.Builder().url(url).build(),object: WebSocketListener() {
-                            override fun onOpen(webSocket: WebSocket,response: Response) { if(token == generation) { pointerReady = true; runOnUiThread { if(token == generation) { retryCount = 0; report("LG kumanda bağlantısı hazır") } } } else webSocket.cancel() }
+                            override fun onOpen(webSocket: WebSocket,response: Response) { if(token == generation) { pointerReady = true; runOnUiThread { if(token == generation) { cancelConnectionTimeout(); retryCount = 0; report("LG kumanda bağlantısı hazır") } } } else webSocket.cancel() }
                             override fun onFailure(webSocket: WebSocket,t: Throwable,response: Response?) { recover(token, "Kumanda bağlantısı koptu") }
                             override fun onClosed(webSocket: WebSocket,code: Int,reason: String) { recover(token, "Kumanda bağlantısı kapandı") }
                             override fun onClosing(webSocket: WebSocket,code: Int,reason: String) { webSocket.close(code, null) }
@@ -524,7 +530,10 @@ class MainActivity : Activity() {
                     } else if (msg.optString("id").startsWith("ime-") && payload.optBoolean("returnValue", false)) {
                         report("LG klavye komutu onaylandı.")
                     } else if (msg.optString("id") == pendingRequestId) {
-                        runOnUiThread { if (token == generation) report("LG açılış komutunu aldı; aktif kaynak doğrulanıyor.") }
+                        runOnUiThread { if (token == generation && msg.optString("id") == pendingRequestId) {
+                            if (pendingLaunch == null && payload.optBoolean("returnValue", false)) { pendingRequestId = null; report("LG giriş komutunu onayladı.") }
+                            else report("LG açılış komutunu aldı; aktif kaynak doğrulanıyor.")
+                        } }
                     }
                 } catch(e: Exception) { report("Yanıt hatası: ${e.message}") }
             }
@@ -532,6 +541,19 @@ class MainActivity : Activity() {
             override fun onClosed(ws: WebSocket,code: Int,reason: String) { recover(token, "LG bağlantısı kapandı") }
             override fun onClosing(ws: WebSocket,code: Int,reason: String) { ws.close(code, null) }
         })
+    }
+    private fun cancelConnectionTimeout() {
+        connectionTimeout?.let { handler.removeCallbacks(it) }
+        connectionTimeout = null
+    }
+    private fun scheduleConnectionTimeout(token: Int, delay: Long) {
+        cancelConnectionTimeout()
+        val task = Runnable {
+            connectionTimeout = null
+            if (token == generation && !pointerReady && !stopped) recover(token, "LG eşleştirme veya kumanda bağlantısı zaman aşımı")
+        }
+        connectionTimeout = task
+        handler.postDelayed(task, delay)
     }
     private fun stopAuto() {
         autoArmed = false
@@ -549,7 +571,7 @@ class MainActivity : Activity() {
             refreshChannel()
             request("tv/getChannelList", id = "channels-" + java.util.UUID.randomUUID())
         }
-        if (pendingLaunch == app) {
+        if (pendingLaunch == app && android.os.SystemClock.elapsedRealtime() <= launchDeadline) {
             pendingLaunch = null
             pendingRequestId = null
             if (autoArmed && paired && pointerReady && KeyProbeService.connected && !app.contains("hdmi", true) && app != boxApp) physicalMode.isChecked = true
@@ -563,9 +585,9 @@ class MainActivity : Activity() {
                 if (foregroundApp == "com.webos.app.livetv") refreshChannel()
             }
             if (livePendingUntil > 0 && android.os.SystemClock.elapsedRealtime() > livePendingUntil) livePendingUntil = 0L
-            if (pendingLaunch != null && android.os.SystemClock.elapsedRealtime() > launchDeadline) {
+            if (pendingRequestId != null && android.os.SystemClock.elapsedRealtime() > launchDeadline) {
                 pendingLaunch = null; pendingRequestId = null; physicalMode.isChecked = false
-                report("LG uygulama açılışı doğrulanamadı. Tekrar deneyin.")
+                report("LG geçiş komutu zaman aşımına uğradı. Tekrar deneyin.")
             }
             if (autoArmed && android.os.SystemClock.elapsedRealtime() - lastForegroundAt > 10000) {
                 stopAuto()
@@ -580,6 +602,8 @@ class MainActivity : Activity() {
         if (::channelList.isInitialized) channelList.removeAllViews()
         if (::channelLabel.isInitialized) channelLabel.text = "Aktif kanal: bilinmiyor"
         livePendingUntil = 0L
+        if (::sourceLabel.isInitialized) sourceLabel.text = "LG aktif kaynak: bilinmiyor"
+        foregroundApp = ""; lastForegroundAt = 0L
         if (::appList.isInitialized) appList.removeAllViews()
         if (::inputList.isInitialized) inputList.removeAllViews()
         pendingLaunch = null; pendingRequestId = null
