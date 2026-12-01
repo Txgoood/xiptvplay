@@ -14,13 +14,43 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
-    private val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).pingInterval(20, TimeUnit.SECONDS).build()
     @Volatile private var control: WebSocket? = null
     @Volatile private var pointer: WebSocket? = null
     @Volatile private var generation = 0
     @Volatile private var pointerReady = false
     private val handler = Handler(Looper.getMainLooper())
     private var retryCount = 0
+    private var lastRecoveryScan = -LocalNetworkPolicy.SCAN_INTERVAL_MS
+    private var recoveryScanRunning = false
+    private var recoveryCandidates = emptyList<String>()
+    private fun scanAfterFailure() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (recoveryScanRunning || !LocalNetworkPolicy.shouldScan(retryCount, now, lastRecoveryScan)) return
+        lastRecoveryScan = now
+        recoveryScanRunning = true
+        val previousIp = activeIp
+        discoveryExecutor.execute {
+            val result = scanLocalTvs()
+            runOnUiThread {
+                recoveryScanRunning = false
+                if (isDestroyed || isFinishing || stopped || paired || activeIp != previousIp) return@runOnUiThread
+                recoveryCandidates = result.filter { it != previousIp }
+                if (recoveryCandidates.isNotEmpty()) report("LG adresi değişmiş olabilir. Bağlantı ayarlarından LG televizyonları otomatik bul seçeneğiyle doğrulayın.")
+                refreshDiagnostics()
+            }
+        }
+    }
+    private fun scanLocalTvs(): List<String> {
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val lock = wifi?.createMulticastLock("lg-discovery")
+        return try {
+            // Ethernet discovery should still run if a Wi-Fi multicast lock is unavailable.
+            try { lock?.acquire() } catch (_: Exception) { }
+            LgDiscovery.scan()
+        } catch (_: Exception) { emptyList() }
+        finally { if (lock?.isHeld == true) lock.release() }
+    }
     private var retryTask: Runnable? = null
     private var connectionTimeout: Runnable? = null
     private var activeIp = ""
@@ -162,7 +192,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Akıllı HDMI Yönetimi"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Yerel Ağ Dayanıklılığı"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -532,16 +562,7 @@ class MainActivity : Activity() {
         discoverButton.isEnabled = false
         report("Yerel ağda LG televizyonları aranıyor...")
         discoveryExecutor.execute {
-            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            val lock = wifi?.createMulticastLock("lg-discovery")
-            val result = try {
-                lock?.acquire()
-                LgDiscovery.scan()
-            } catch (e: Exception) {
-                emptyList()
-            } finally {
-                if (lock?.isHeld == true) lock.release()
-            }
+            val result = scanLocalTvs()
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 discoverButton.isEnabled = true
@@ -569,6 +590,8 @@ class MainActivity : Activity() {
         cancelConnectionTimeout()
         retryTask?.let { handler.removeCallbacks(it) }; retryTask = null
         retryCount = 0
+        recoveryCandidates = emptyList()
+        lastRecoveryScan = -LocalNetworkPolicy.SCAN_INTERVAL_MS
         stopped = false
         openConnection(ip)
     }
@@ -603,11 +626,10 @@ class MainActivity : Activity() {
         val ip = activeIp
         val task = Runnable { retryTask = null; if (!stopped && !isDestroyed) openConnection(ip) }
         retryTask = task; handler.postDelayed(task, seconds * 1000L)
+        scanAfterFailure()
     }
     private fun validLocalIp(ip: String): Boolean {
-        val parts = ip.split(".").map { it.toIntOrNull() ?: -1 }
-        return parts.size == 4 && parts.all { it in 0..255 } &&
-            (parts[0] == 10 || parts[0] == 192 && parts[1] == 168 || parts[0] == 172 && parts[1] in 16..31)
+        return LocalNetworkPolicy.privateIpv4(ip)
     }
     private fun openConnection(ip: String) {
         if (!validLocalIp(ip)) {
@@ -638,6 +660,7 @@ class MainActivity : Activity() {
                 try {
                     val msg = JSONObject(text)
                     val payload = msg.optJSONObject("payload") ?: JSONObject()
+                    if (msg.optString("type") == "response" && (!payload.has("returnValue") || payload.optBoolean("returnValue"))) requestUris.remove(msg.optString("id"))
                     if (msg.optString("type") == "registered") {
                         if (paired) return
                         paired = true
@@ -675,7 +698,7 @@ class MainActivity : Activity() {
                         if (parsed == null || parsed.host != ip || parsed.port !in listOf(3000,3001)) { recover(token, "Beklenmeyen kumanda adresi"); return }
                         if (pointer != null) return
                         pointer = client.newWebSocket(Request.Builder().url(url).build(),object: WebSocketListener() {
-                            override fun onOpen(webSocket: WebSocket,response: Response) { if(token == generation) { pointerReady = true; runOnUiThread { if(token == generation) { cancelConnectionTimeout(); retryCount = 0; report("LG kumanda bağlantısı hazır") } } } else webSocket.cancel() }
+                            override fun onOpen(webSocket: WebSocket,response: Response) { if(token == generation) { pointerReady = true; runOnUiThread { if(token == generation) { cancelConnectionTimeout(); retryCount = 0; recoveryCandidates = emptyList(); report("LG kumanda bağlantısı hazır") } } } else webSocket.cancel() }
                             override fun onFailure(webSocket: WebSocket,t: Throwable,response: Response?) { recover(token, "Kumanda bağlantısı koptu") }
                             override fun onClosed(webSocket: WebSocket,code: Int,reason: String) { recover(token, "Kumanda bağlantısı kapandı") }
                             override fun onClosing(webSocket: WebSocket,code: Int,reason: String) { webSocket.close(code, null) }
@@ -782,6 +805,8 @@ class MainActivity : Activity() {
             "Son kumanda çıkışı: $lastRouteExit",
             "Son LG komut hatası: $lastCommandError",
             "Yetki reddedilen komutlar: " + deniedUris.sorted().joinToString().ifBlank { "yok" },
+            "Bağlantı türü: doğrudan yerel ağ (internet gerektirmez)",
+            "Alternatif LG adresleri: " + recoveryCandidates.joinToString().ifBlank { "yok" },
             "Son durum: $lastDiagnosticStatus"
         ).joinToString("\n")
     }

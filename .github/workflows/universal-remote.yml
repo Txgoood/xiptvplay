@@ -1,5 +1,5 @@
 name: Build Universal Remote APK
-run-name: 'Build #${{ github.run_number }} - v0.9.17 - Akilli-HDMI-Yonetimi'
+run-name: 'Build #${{ github.run_number }} - v0.9.18 - Yerel-Ag-Dayanikliligi'
 on:
   push:
     branches: [feat/universal-remote]
@@ -104,11 +104,11 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee /tmp/remote-badging.txt
           grep -q "package: name='com.xiptvplay.universalremote'" /tmp/remote-badging.txt
           mkdir -p dist
-          cp "$apk" "dist/XIPTV-Universal-Remote-v0.9.17-build-${GITHUB_RUN_NUMBER}-Akilli-HDMI-Yonetimi-${SIGNING_MODE}.apk"
+          cp "$apk" "dist/XIPTV-Universal-Remote-v0.9.18-build-${GITHUB_RUN_NUMBER}-Yerel-Ag-Dayanikliligi-${SIGNING_MODE}.apk"
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.mode == 'SIGNED'
         with:
-          name: XIPTV-Universal-Remote-v0.9.17-build-${{ github.run_number }}-Akilli-HDMI-Yonetimi-${{ steps.signing.outputs.mode }}
+          name: XIPTV-Universal-Remote-v0.9.18-build-${{ github.run_number }}-Yerel-Ag-Dayanikliligi-${{ steps.signing.outputs.mode }}
           path: universal-remote/dist/*.apk
           if-no-files-found: error
       - name: Remove signing material

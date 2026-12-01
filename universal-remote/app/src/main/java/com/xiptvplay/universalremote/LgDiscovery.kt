@@ -29,7 +29,7 @@ internal object LgDiscovery {
                     val response = String(packet.data, packet.offset, packet.length, Charsets.UTF_8).lowercase(Locale.ROOT)
                     if (response.contains("webos-second-screen") || response.contains("lge-com") || response.contains("lg electronics") || response.contains("webos")) {
                         val ip = packet.address.hostAddress ?: continue
-                        if (packet.address.isSiteLocalAddress && packet.address.address.size == 4) found.add(ip)
+                        if (LocalNetworkPolicy.privateIpv4(ip)) found.add(ip)
                     }
                 } catch (_: SocketTimeoutException) { }
             }

@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 internal class StandbyConnection(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("tv", Context.MODE_PRIVATE)
     private val handler = Handler(Looper.getMainLooper())
-    private val client = OkHttpClient.Builder().pingInterval(25, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).pingInterval(25, TimeUnit.SECONDS).build()
     private var socket: WebSocket? = null
     private var enabled = false
     var status = "kapalı"
@@ -101,9 +101,7 @@ internal class StandbyConnection(context: Context) {
         if (!enabled) return
         val ip = prefs.getString("host", "") ?: ""
         val key = prefs.getString("key_$ip", "") ?: ""
-        val p = ip.split(".").map { it.toIntOrNull() ?: -1 }
-        if (key.isBlank() || p.size != 4 || p.any { it !in 0..255 } ||
-            !(p[0] == 10 || p[0] == 192 && p[1] == 168 || p[0] == 172 && p[1] in 16..31)) {
+        if (key.isBlank() || !LocalNetworkPolicy.privateIpv4(ip)) {
             enabled = false
             status = "kayıtlı eşleştirme gerekli"
             return
