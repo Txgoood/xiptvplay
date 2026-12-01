@@ -1,5 +1,5 @@
 name: Build Universal Remote APK
-run-name: 'Build #${{ github.run_number }} - v0.9.9 - Kumanda-Yetki-Tanilama'
+run-name: 'Build #${{ github.run_number }} - v0.9.10 - Android-Uyumluluk-Duzeltmesi'
 on:
   push:
     branches: [feat/universal-remote]
@@ -49,6 +49,15 @@ jobs:
             fi
             sleep $((attempt * 60))
           done
+      - name: Upload lint diagnostic report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Universal-Remote-build-${{ github.run_number }}-Lint-Raporu
+          path: |
+            universal-remote/app/build/reports/lint-results-debug.*
+            universal-remote/app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
+          if-no-files-found: ignore
       - name: Prepare persistent signing key
         id: signing
         env:
@@ -95,11 +104,11 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee /tmp/remote-badging.txt
           grep -q "package: name='com.xiptvplay.universalremote'" /tmp/remote-badging.txt
           mkdir -p dist
-          cp "$apk" "dist/XIPTV-Universal-Remote-v0.9.9-build-${GITHUB_RUN_NUMBER}-Kumanda-Yetki-Tanilama-${SIGNING_MODE}.apk"
+          cp "$apk" "dist/XIPTV-Universal-Remote-v0.9.10-build-${GITHUB_RUN_NUMBER}-Android-Uyumluluk-Duzeltmesi-${SIGNING_MODE}.apk"
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.mode == 'SIGNED'
         with:
-          name: XIPTV-Universal-Remote-v0.9.9-build-${{ github.run_number }}-Kumanda-Yetki-Tanilama-${{ steps.signing.outputs.mode }}
+          name: XIPTV-Universal-Remote-v0.9.10-build-${{ github.run_number }}-Android-Uyumluluk-Duzeltmesi-${{ steps.signing.outputs.mode }}
           path: universal-remote/dist/*.apk
           if-no-files-found: error
       - name: Remove signing material

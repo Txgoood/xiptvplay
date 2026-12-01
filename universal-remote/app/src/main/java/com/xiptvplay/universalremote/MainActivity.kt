@@ -48,7 +48,7 @@ class MainActivity : Activity() {
     private var boxApp = ""
     private var autoArmed = false
     private val requestUris = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private val deniedUris = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val deniedUris = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     private var lastRouteExit = "yok"
     private var lastCommandError = "yok"
     private var homeTransitionUntil = 0L
@@ -87,7 +87,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Kumanda ve Yetki Tanılama"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Android Uyumluluk Düzeltmesi"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
