@@ -13,7 +13,7 @@ class KeyProbeService : AccessibilityService() {
         internal fun refreshStandby() { instance?.updateStandby() }
         @Volatile internal var observer: ((String) -> Unit)? = null
         @Volatile internal var router: ((String) -> Boolean)? = null
-        @Volatile internal var onExit: (() -> Unit)? = null
+        @Volatile internal var onExit: ((String) -> Unit)? = null
         @Volatile internal var connected = false
         internal fun clearRoute() {
             router = null
@@ -34,10 +34,10 @@ class KeyProbeService : AccessibilityService() {
         if (!::standby.isInitialized) standby = StandbyConnection(this)
         updateStandby()
     }
-    private fun exitRoute() {
+    private fun exitRoute(reason: String) {
         val exit = onExit
         clearRoute()
-        exit?.invoke()
+        exit?.invoke(reason)
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // Never inspect screen content.
@@ -45,23 +45,23 @@ class KeyProbeService : AccessibilityService() {
         // intercepted by the operating system before accessibility.
         if (router != null && event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString().orEmpty()
-            if (pkg == "com.google.android.tvlauncher" || pkg == "com.google.android.apps.tv.launcherx" || pkg == "com.android.tv.launcher") exitRoute()
+            if (pkg == "com.google.android.tvlauncher" || pkg == "com.google.android.apps.tv.launcherx" || pkg == "com.android.tv.launcher") exitRoute("Android başlatıcı ekranı")
         }
     }
-    override fun onInterrupt() { exitRoute() }
-    override fun onDestroy() { if (::standby.isInitialized) standby.dispose(); if (instance === this) instance = null; connected = false; exitRoute(); consumed.clear(); super.onDestroy() }
+    override fun onInterrupt() { exitRoute("Erişilebilirlik kesintisi") }
+    override fun onDestroy() { if (::standby.isInitialized) standby.dispose(); if (instance === this) instance = null; connected = false; exitRoute("Erişilebilirlik servisi kapandı"); consumed.clear(); super.onDestroy() }
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_UP && consumed.remove(code)) return true
         if (code == KeyEvent.KEYCODE_HOME || code == KeyEvent.KEYCODE_POWER) {
-            if (event.action == KeyEvent.ACTION_DOWN) exitRoute()
+            if (event.action == KeyEvent.ACTION_DOWN) exitRoute("HOME veya POWER")
             return false
         }
         val name = RemoteKeyMap.name(code) ?: return false
         if (event.action != KeyEvent.ACTION_DOWN) return false
         observer?.invoke("Tuş testi: " + KeyEvent.keyCodeToString(code))
         if (code == KeyEvent.KEYCODE_BACK && event.repeatCount > 0 && consumed.contains(code)) {
-            if (RouteSafety.longBack(event.eventTime - event.downTime)) exitRoute()
+            if (RouteSafety.longBack(event.eventTime - event.downTime)) exitRoute("Uzun Geri basışı")
             return true
         }
         if (event.repeatCount > 0 && !consumed.contains(code)) return false
@@ -70,7 +70,7 @@ class KeyProbeService : AccessibilityService() {
             consumed.add(code)
             return true
         }
-        exitRoute()
+        exitRoute("Kumanda komutu gönderilemedi")
         return consumed.contains(code)
     }
 }

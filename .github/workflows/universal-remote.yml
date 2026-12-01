@@ -1,5 +1,5 @@
 name: Build Universal Remote APK
-run-name: 'Build #${{ github.run_number }} - v0.9.8 - Otomatik-Kumanda-Gecisi'
+run-name: 'Build #${{ github.run_number }} - v0.9.9 - Kumanda-Yetki-Tanilama'
 on:
   push:
     branches: [feat/universal-remote]
@@ -59,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$REMOTE_KEYSTORE_BASE64" ] && [ -z "$REMOTE_KEYSTORE_PASSWORD" ] && [ -z "$REMOTE_KEY_PASSWORD" ] && [ -z "$REMOTE_CERT_SHA256" ]; then
-            echo "::warning::Persistent signing not configured. Only a clearly labeled DEBUG preview will be published."
+            echo "::warning::Persistent signing not configured. APK publication disabled until signing setup."
             echo "mode=DEBUG-PREVIEW" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -95,10 +95,11 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee /tmp/remote-badging.txt
           grep -q "package: name='com.xiptvplay.universalremote'" /tmp/remote-badging.txt
           mkdir -p dist
-          cp "$apk" "dist/XIPTV-Universal-Remote-v0.9.8-build-${GITHUB_RUN_NUMBER}-Otomatik-Kumanda-Gecisi-${SIGNING_MODE}.apk"
+          cp "$apk" "dist/XIPTV-Universal-Remote-v0.9.9-build-${GITHUB_RUN_NUMBER}-Kumanda-Yetki-Tanilama-${SIGNING_MODE}.apk"
       - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.mode == 'SIGNED'
         with:
-          name: XIPTV-Universal-Remote-v0.9.8-build-${{ github.run_number }}-Otomatik-Kumanda-Gecisi-${{ steps.signing.outputs.mode }}
+          name: XIPTV-Universal-Remote-v0.9.9-build-${{ github.run_number }}-Kumanda-Yetki-Tanilama-${{ steps.signing.outputs.mode }}
           path: universal-remote/dist/*.apk
           if-no-files-found: error
       - name: Remove signing material

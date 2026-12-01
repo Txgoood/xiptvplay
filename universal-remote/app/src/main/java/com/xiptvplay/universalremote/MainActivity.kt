@@ -47,6 +47,10 @@ class MainActivity : Activity() {
     private var fallbackListRequestId: String? = null
     private var boxApp = ""
     private var autoArmed = false
+    private val requestUris = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val deniedUris = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private var lastRouteExit = "yok"
+    private var lastCommandError = "yok"
     private var homeTransitionUntil = 0L
     private lateinit var setupLabel: TextView
     private var lastForegroundAt = 0L
@@ -83,7 +87,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Otomatik Kumanda Geçişi"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Kumanda ve Yetki Tanılama"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -137,7 +141,7 @@ class MainActivity : Activity() {
                         if (autoArmed && !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)) false
                         else pointerPacket("type:button\nname:$mapped\n\n")
                     }
-                    KeyProbeService.onExit = { runOnUiThread { stopAuto(); routeKeys = false; physicalMode.isChecked = false; report("Google TV tuş modu geri yüklendi.") } }
+                    KeyProbeService.onExit = { reason -> runOnUiThread { lastRouteExit = reason; stopAuto(); routeKeys = false; physicalMode.isChecked = false; report("Google TV tuş modu geri yüklendi: $reason") } }
                 } else {
                     KeyProbeService.clearRoute()
                 }
@@ -659,6 +663,9 @@ class MainActivity : Activity() {
             "Kaynak bilgisi yaşı: " + if (age < 0) "bilinmiyor" else "$age sn",
             "Yeniden bağlantı denemesi: $retryCount / $maxRetries",
             "Son algılanan tuş: $lastKeyTest",
+            "Son kumanda çıkışı: $lastRouteExit",
+            "Son LG komut hatası: $lastCommandError",
+            "Yetki reddedilen komutlar: " + deniedUris.sorted().joinToString().ifBlank { "yok" },
             "Son durum: $lastDiagnosticStatus"
         ).joinToString("\n")
     }
@@ -687,6 +694,7 @@ class MainActivity : Activity() {
         lastForegroundAt = android.os.SystemClock.elapsedRealtime()
         sourceLabel.text = "LG aktif kaynak: $app"
         if (app == boxApp && boxApp.isNotBlank()) {
+            if (physicalMode.isChecked) lastRouteExit = "TV Box HDMI kaynağına dönüş"
             physicalMode.isChecked = false
         }
         if (homeTransitionUntil > 0 && android.os.SystemClock.elapsedRealtime() <= homeTransitionUntil &&
@@ -720,16 +728,18 @@ class MainActivity : Activity() {
                 report("LG geçiş komutu zaman aşımına uğradı. Tekrar deneyin.")
             }
             if (autoArmed && !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)) {
+                lastRouteExit = "LG kaynak bilgisi zaman aşımı"
                 stopAuto()
                 physicalMode.isChecked = false
             }
             if (homeTransitionUntil > 0 && android.os.SystemClock.elapsedRealtime() > homeTransitionUntil) homeTransitionUntil = 0L
-            if (autoArmed && !KeyProbeService.connected) { stopAuto(); physicalMode.isChecked = false }
+            if (autoArmed && !KeyProbeService.connected) { lastRouteExit = "Erişilebilirlik bağlantısı kesildi"; stopAuto(); physicalMode.isChecked = false }
             if (currentPage == "Bağlantı tanılama" || currentPage == "Bağlantı ve ayarlar") refreshDiagnostics()
             handler.postDelayed(this, 3000)
         }
     }
     private fun clearCatalog() {
+        requestUris.clear(); deniedUris.clear()
         tvVolume = null; tvMuted = null
         if (::audioLabel.isInitialized) audioLabel.text = "LG ses durumu: bilinmiyor"
         if (::channelList.isInitialized) channelList.removeAllViews()
@@ -840,6 +850,11 @@ class MainActivity : Activity() {
         request("com.webos.applicationManager/listLaunchPoints", id = appListRequestId!!)
     }
     private fun handleRequestError(id: String, error: String) {
+        val uri = requestUris.remove(id) ?: id
+        lastCommandError = "$uri: $error"
+        val denied = error.contains("401") || error.contains("insufficient permissions", true)
+        if (denied && uri in setOf("tv/getCurrentChannel", "tv/getChannelList", "tv/getExternalInputList", "com.webos.applicationManager/listApps", "com.webos.applicationManager/listLaunchPoints")) deniedUris.add(uri)
+        refreshDiagnostics()
         if (id == "register") {
             disconnect()
             report("LG eşleştirme reddedildi. Bağlantı ayarlarından LG eşleştirmesini yenileyin.")
@@ -860,7 +875,7 @@ class MainActivity : Activity() {
                 physicalMode.isChecked = false
                 report("LG açılış hatası: $error")
             }
-            else -> if (!id.startsWith("source-") && !id.startsWith("current-channel-")) report("LG hatası: $error")
+            else -> if (!id.startsWith("source-") && !id.startsWith("current-channel-") && !deniedUris.contains(uri)) report("LG hatası: $uri: $error")
         }
     }
     private fun renderCatalog(items: JSONArray, isInput: Boolean) {
@@ -976,6 +991,9 @@ class MainActivity : Activity() {
     private fun String.toHttpUrlOrNullCompat(): HttpUrl? = try { Request.Builder().url(this).build().url } catch(e: Exception) { null }
     private fun request(uri: String,payload: JSONObject = JSONObject(), id: String = (if (uri.endsWith("getForegroundAppInfo")) "source-" else "req-") + java.util.UUID.randomUUID()) {
         if(!paired) { report("Önce LG TV ile eşleştirin."); return }
+        if (deniedUris.contains(uri)) return
+        if (requestUris.size >= 256) requestUris.clear()
+        requestUris[id] = uri
         if(control?.send(JSONObject().put("type","request").put("id",id).put("uri","ssap://$uri").put("payload",payload).toString()) != true) report("LG bağlantısı yok")
     }
     private fun pointerPacket(packet: String): Boolean {
