@@ -2,6 +2,7 @@ package com.xiptvplay.universalremote
 
 import android.app.Activity
 import android.os.Bundle
+import android.view.KeyEvent
 import android.os.Handler
 import android.os.Looper
 import android.widget.*
@@ -24,6 +25,8 @@ class MainActivity : Activity() {
     private var retryTask: Runnable? = null
     private var activeIp = ""
     private var stopped = false
+    private lateinit var physicalMode: ToggleButton
+    private var routeKeys = false
     private val maxRetries = 8
     private val discoveryExecutor = Executors.newSingleThreadExecutor()
     private lateinit var discoverButton: Button
@@ -38,7 +41,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40,24,40,24) }
         setContentView(ScrollView(this).apply { addView(content) })
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Otomatik Yeniden Bağlantı"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Fiziksel Kumanda Testi"; textSize = 22f }
         content.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         content.addView(status)
@@ -48,6 +51,30 @@ class MainActivity : Activity() {
         content.addView(discoverButton)
         button("Bağlan / Eşleştir") { connect() }
         button("Bağlantıyı kes") { disconnect() }
+        button("Erişilebilirlik ayarları (tuş testi)") {
+            startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        val testLabel = TextView(this).apply { text = "Tuş testi: bekleniyor"; textSize = 18f }
+        content.addView(testLabel)
+        KeyProbeService.observer = { event -> runOnUiThread {
+            if (!isDestroyed) testLabel.text = event
+        } }
+        physicalMode = ToggleButton(this).apply {
+            textOn = "LG tuş modu AÇIK (Geri uzun bas: çık)"
+            textOff = "LG tuş modu KAPALI"
+            isChecked = false
+            setOnCheckedChangeListener { _, enabled ->
+                routeKeys = enabled && paired && pointerReady
+                if (enabled && !routeKeys) {
+                    isChecked = false
+                    report("Önce LG kumanda bağlantısını kurun.")
+                } else if (routeKeys) {
+                    request("com.webos.applicationManager/getForegroundAppInfo")
+                    key("HOME")
+                }
+            }
+        }
+        content.addView(physicalMode)
         button("LG ana menüsü") { key("HOME") }
         button("Yukarı") { key("UP") }
         val row = LinearLayout(this)
@@ -105,6 +132,7 @@ class MainActivity : Activity() {
         openConnection(ip)
     }
     private fun disconnect() {
+        routeKeys = false; physicalMode.isChecked = false
         stopped = true; generation++
         retryTask?.let { handler.removeCallbacks(it) }; retryTask = null
         paired = false; pointerReady = false
@@ -113,6 +141,7 @@ class MainActivity : Activity() {
     }
     private fun recover(token: Int, reason: String) = runOnUiThread {
         if (isDestroyed || isFinishing || stopped || token != generation || retryTask != null) return@runOnUiThread
+        routeKeys = false; physicalMode.isChecked = false
         paired = false; pointerReady = false
         generation++
         pointer?.cancel(); pointer = null; control?.cancel(); control = null
@@ -195,5 +224,22 @@ class MainActivity : Activity() {
     private fun key(name: String) {
         if(!paired || !pointerReady || pointer?.send("type:button\nname:$name\n\n") != true) report("Kumanda bağlantısı hazır değil")
     }
-    override fun onDestroy() { stopped = true; handler.removeCallbacksAndMessages(null); generation++; paired = false; pointerReady = false; pointer?.cancel(); control?.cancel(); discoveryExecutor.shutdownNow(); client.dispatcher.executorService.shutdown(); super.onDestroy() }
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!routeKeys || !paired || !pointerReady) return super.dispatchKeyEvent(event)
+        val name = RemoteKeyMap.name(event.keyCode) ?: return super.dispatchKeyEvent(event)
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) {
+            routeKeys = false
+            physicalMode.isChecked = false
+            report("Google TV tuş modu geri yüklendi.")
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) key(name)
+        return true
+    }
+    override fun onStop() {
+        routeKeys = false
+        physicalMode.isChecked = false
+        super.onStop()
+    }
+    override fun onDestroy() { KeyProbeService.observer = null; stopped = true; handler.removeCallbacksAndMessages(null); generation++; paired = false; pointerReady = false; pointer?.cancel(); control?.cancel(); discoveryExecutor.shutdownNow(); client.dispatcher.executorService.shutdown(); super.onDestroy() }
 }

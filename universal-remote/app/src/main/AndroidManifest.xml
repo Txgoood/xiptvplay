@@ -8,4 +8,8 @@
 <activity android:name=".MainActivity" android:exported="true">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 </activity>
+<service android:name=".KeyProbeService" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:label="XIPTV Kumanda Tuş Testi">
+<intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+<meta-data android:name="android.accessibilityservice" android:resource="@xml/key_probe_service"/>
+</service>
 </application></manifest>
