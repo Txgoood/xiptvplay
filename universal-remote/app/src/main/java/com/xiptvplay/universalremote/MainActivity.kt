@@ -27,6 +27,9 @@ class MainActivity : Activity() {
     private lateinit var physicalMode: ToggleButton
     private var routeKeys = false
     private var foregroundApp = ""
+    private lateinit var audioLabel: TextView
+    private var tvVolume: Int? = null
+    private var tvMuted: Boolean? = null
     private lateinit var channelList: LinearLayout
     private lateinit var channelLabel: TextView
     private var livePendingUntil = 0L
@@ -67,7 +70,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Magic Remote ve Klavye"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – LG TV Ayarları"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -143,6 +146,44 @@ class MainActivity : Activity() {
         content.addView(row)
         button("Aşağı") { key("DOWN") }
         button("Geri") { key("BACK") }
+        createPage("LG TV ayarları")
+        audioLabel = TextView(this).apply { text = "LG ses durumu: bilinmiyor"; textSize = 21f }
+        content.addView(audioLabel)
+        button("Ses durumunu yenile") { refreshAudio() }
+        button("Ses +") { audioCommand("audio/volumeUp") }
+        button("Ses -") { audioCommand("audio/volumeDown") }
+        button("Sessize al") { audioCommand("audio/setMute", JSONObject().put("mute", true)) }
+        button("Sesi aç") { audioCommand("audio/setMute", JSONObject().put("mute", false)) }
+        button("Ses seviyesini seç") {
+            if (!paired) report("Önce LG TV ile eşleştirin.")
+            else {
+                val token = generation
+                val slider = SeekBar(this).apply { max = 100; progress = tvVolume ?: 0 }
+                val label = TextView(this).apply { text = "Ses: " + slider.progress }
+                val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20),dp(12),dp(20),dp(12)); addView(label); addView(slider) }
+                slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) { label.text = "Ses: $progress" }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+                android.app.AlertDialog.Builder(this).setTitle("LG ses seviyesi").setView(panel)
+                    .setPositiveButton("Uygula") { _, _ -> if (paired && generation == token) audioCommand("audio/setVolume", JSONObject().put("volume", slider.progress)) }
+                    .setNegativeButton("İptal", null).show()
+            }
+        }
+        button("LG hızlı ayarlar") { openTvSettings() }
+        content.addView(TextView(this).apply { text = "Görüntü ve ses profillerini LG'nin kendi ayar menüsünden düzenleyin. Menü desteği TV modeline bağlıdır."; textSize = 17f })
+        button("LG ayarlar uygulamasını aç") { launchTarget("system.launcher/launch", JSONObject().put("id", "com.webos.app.settings")) }
+        button("LG TV'yi kapat") {
+            if (!paired) report("Önce LG TV ile eşleştirin.")
+            else {
+                val token = generation
+                android.app.AlertDialog.Builder(this).setTitle("LG televizyon kapatılsın mı?")
+                    .setMessage("Bu işlem televizyonu kapatır. Yeniden açma bu sürümde desteklenmez.")
+                    .setPositiveButton("Kapat") { _, _ -> if (paired && token == generation) request("system/turnOff", id = "power-" + java.util.UUID.randomUUID()) }
+                    .setNegativeButton("İptal", null).show()
+            }
+        }
         createPage("Magic Remote ve klavye")
         content.addView(TextView(this).apply {
             text = "Yön tuşlarıyla imleci hareket ettirmek için imleç alanını seçin. OK: tıkla. Geri: normal menüye dön."
@@ -252,6 +293,7 @@ class MainActivity : Activity() {
     private fun showPage(name: String) {
         val page = pages[name] ?: return
         currentPage = name
+        if (name == "LG TV ayarları" && paired) refreshAudio()
         if (name == "Magic Remote ve klavye") { stopAuto(); physicalMode.isChecked = false }
         dashboardScroll.visibility = android.view.View.GONE
         pages.values.forEach { it.visibility = if (it === page) android.view.View.VISIBLE else android.view.View.GONE }
@@ -267,6 +309,7 @@ class MainActivity : Activity() {
             "TV girişleri" to { showPage("TV girişleri") },
             "Uydu ve kanallar" to { showPage("Uydu ve kanallar") },
             "LG kumanda" to { showPage("LG kumanda") },
+            "LG TV ayarları" to { showPage("LG TV ayarları") },
             "Magic Remote ve klavye" to { showPage("Magic Remote ve klavye") },
             "Bağlantı ve ayarlar" to { showPage("Bağlantı ve ayarlar") },
             "Google TV ana ekranı" to {
@@ -388,7 +431,7 @@ class MainActivity : Activity() {
         control = client.newWebSocket(Request.Builder().url("ws://$ip:3000").build(), object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
                 if (token != generation) { ws.cancel(); return }
-                val permissions = JSONArray(listOf("LAUNCH","LAUNCH_WEBAPP","CONTROL_INPUT_TEXT","CONTROL_MOUSE_AND_KEYBOARD","CONTROL_INPUT_TV","CONTROL_INPUT_JOYSTICK","READ_INSTALLED_APPS","READ_INPUT_DEVICE_LIST","READ_CURRENT_CHANNEL","CONTROL_TV_SCREEN","CONTROL_AUDIO","READ_RUNNING_APPS"))
+                val permissions = JSONArray(listOf("LAUNCH","LAUNCH_WEBAPP","CONTROL_INPUT_TEXT","CONTROL_MOUSE_AND_KEYBOARD","CONTROL_INPUT_TV","CONTROL_INPUT_JOYSTICK","READ_INSTALLED_APPS","READ_INPUT_DEVICE_LIST","READ_CURRENT_CHANNEL","CONTROL_TV_SCREEN","CONTROL_AUDIO","READ_RUNNING_APPS","CONTROL_POWER"))
                 val payload = JSONObject().put("pairingType","PROMPT").put("manifest",JSONObject().put("manifestVersion",1).put("appVersion",BuildConfig.VERSION_NAME).put("permissions",permissions))
                 preferences.getString("key_$ip",null)?.let { payload.put("client-key",it) }
                 ws.send(JSONObject().put("type","register").put("id","register").put("payload",payload).toString())
@@ -410,6 +453,10 @@ class MainActivity : Activity() {
                     } else if (msg.optString("type") == "error" || (payload.has("returnValue") && !payload.optBoolean("returnValue"))) {
                         val id = msg.optString("id")
                         runOnUiThread { if (token == generation) handleRequestError(id, msg.optString("error", payload.optString("errorText", "Komut desteklenmiyor"))) }
+                    } else if (msg.optString("id").startsWith("audio-state-")) {
+                        runOnUiThread { if (token == generation) updateAudio(payload) }
+                    } else if (msg.optString("id").startsWith("audio-command-") && payload.optBoolean("returnValue", false)) {
+                        runOnUiThread { if (token == generation) refreshAudio() }
                     } else if (msg.optString("id").startsWith("channels-") && payload.has("channelList")) {
                         val items = payload.optJSONArray("channelList") ?: JSONArray()
                         runOnUiThread { if (token == generation) renderChannels(items) }
@@ -489,6 +536,8 @@ class MainActivity : Activity() {
         }
     }
     private fun clearCatalog() {
+        tvVolume = null; tvMuted = null
+        if (::audioLabel.isInitialized) audioLabel.text = "LG ses durumu: bilinmiyor"
         if (::channelList.isInitialized) channelList.removeAllViews()
         if (::channelLabel.isInitialized) channelLabel.text = "Aktif kanal: bilinmiyor"
         livePendingUntil = 0L
@@ -496,6 +545,29 @@ class MainActivity : Activity() {
         if (::inputList.isInitialized) inputList.removeAllViews()
         pendingLaunch = null; pendingRequestId = null
         appListRequestId = null; fallbackListRequestId = null
+    }
+    private fun refreshAudio() {
+        request("audio/getVolume", id = "audio-state-" + java.util.UUID.randomUUID())
+    }
+    private fun updateAudio(payload: JSONObject) {
+        val state = payload.optJSONObject("volumeStatus") ?: payload
+        val volume = state.optInt("volume", -1)
+        tvVolume = volume.takeIf { it in 0..100 }
+        tvMuted = when {
+            state.has("mute") -> state.optBoolean("mute")
+            state.has("muted") -> state.optBoolean("muted")
+            else -> null
+        }
+        val muteText = when (tvMuted) { true -> "sessiz"; false -> "açık"; null -> "bilinmiyor" }
+        audioLabel.text = "LG ses: ${tvVolume?.toString() ?: "bilinmiyor"} / 100 · $muteText"
+    }
+    private fun audioCommand(uri: String, payload: JSONObject = JSONObject()) {
+        request(uri, payload, "audio-command-" + java.util.UUID.randomUUID())
+    }
+    private fun openTvSettings() {
+        if (!paired || !pointerReady) { report("Önce LG kumanda bağlantısını kurun."); return }
+        if (autoArmed && KeyProbeService.connected) physicalMode.isChecked = true
+        key("MENU")
     }
     private fun refreshChannel() {
         request("tv/getCurrentChannel", id = "current-channel-" + java.util.UUID.randomUUID())
