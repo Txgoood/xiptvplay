@@ -27,6 +27,13 @@ class MainActivity : Activity() {
     private lateinit var physicalMode: ToggleButton
     private var routeKeys = false
     private var foregroundApp = ""
+    private lateinit var appList: LinearLayout
+    private lateinit var inputList: LinearLayout
+    private var pendingLaunch: String? = null
+    private var launchDeadline = 0L
+    private var pendingRequestId: String? = null
+    private var appListRequestId: String? = null
+    private var fallbackListRequestId: String? = null
     private var boxApp = ""
     private var autoArmed = false
     private var lastForegroundAt = 0L
@@ -46,7 +53,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40,24,40,24) }
         setContentView(ScrollView(this).apply { addView(content) })
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Otomatik Mod Takibi"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – LG Uygulama Yönetimi"; textSize = 22f }
         content.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         content.addView(status)
@@ -117,8 +124,12 @@ class MainActivity : Activity() {
         button("Geri") { key("BACK") }
         button("Kanal +") { request("tv/channelUp") }
         button("Kanal -") { request("tv/channelDown") }
-        button("Girişleri listele") { request("tv/getExternalInputList") }
-        button("LG uygulamalarını listele") { request("com.webos.applicationManager/listLaunchPoints") }
+        button("Girişleri yenile") { request("tv/getExternalInputList") }
+        inputList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(inputList)
+        button("LG uygulamalarını yenile") { loadApps() }
+        appList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(appList)
         handler.post(sourcePoll)
         if (host.text.isNotBlank() && !preferences.getString("key_${host.text}", "").isNullOrBlank()) connect()
     }
@@ -157,6 +168,7 @@ class MainActivity : Activity() {
         }
     }
     private fun connect() {
+        clearCatalog()
         stopAuto()
         routeKeys = false; physicalMode.isChecked = false; KeyProbeService.clearRoute()
         val ip = host.text.toString().trim()
@@ -197,6 +209,7 @@ class MainActivity : Activity() {
             !(parts[0] == 10 || parts[0] == 192 && parts[1] == 168 || parts[0] == 172 && parts[1] in 16..31)) {
             report("Özel yerel IPv4 adresi girin."); return
         }
+        clearCatalog()
         activeIp = ip
         boxApp = preferences.getString("box_app_$ip", "") ?: ""
         foregroundApp = ""
@@ -225,7 +238,11 @@ class MainActivity : Activity() {
                         report("LG eşleştirildi; kumanda bağlantısı kuruluyor.")
                         request("com.webos.service.networkinput/getPointerInputSocket")
                         request("com.webos.applicationManager/getForegroundAppInfo")
-                    } else if (payload.has("appId")) {
+                        runOnUiThread { if (token == generation) { loadApps(); request("tv/getExternalInputList") } }
+                    } else if (msg.optString("type") == "error" || (payload.has("returnValue") && !payload.optBoolean("returnValue"))) {
+                        val id = msg.optString("id")
+                        runOnUiThread { if (token == generation) handleRequestError(id, msg.optString("error", payload.optString("errorText", "Komut desteklenmiyor"))) }
+                    } else if (payload.has("appId") && msg.optString("id").startsWith("source-")) {
                         val app = payload.optString("appId")
                         runOnUiThread { if (token == generation && app.isNotBlank()) updateForeground(app) }
                     } else if (payload.has("socketPath")) {
@@ -238,20 +255,14 @@ class MainActivity : Activity() {
                             override fun onClosed(webSocket: WebSocket,code: Int,reason: String) { recover(token, "Kumanda bağlantısı kapandı") }
                             override fun onClosing(webSocket: WebSocket,code: Int,reason: String) { webSocket.close(code, null) }
                         })
-                    } else if (payload.has("devices") || payload.has("launchPoints")) {
+                    } else if (payload.has("devices") || payload.has("launchPoints") || payload.has("apps")) {
                         val isInput = payload.has("devices")
-                        val items = payload.optJSONArray(if(isInput) "devices" else "launchPoints") ?: JSONArray()
-                        runOnUiThread {
-                            for(i in 0 until items.length()) {
-                                val item = items.optJSONObject(i) ?: continue
-                                val id = item.optString("id")
-                                if(id.isNotBlank()) button(item.optString(if(isInput) "label" else "title",id)) {
-                                    if(isInput) launchTarget("tv/switchInput",JSONObject().put("inputId",id))
-                                    else launchTarget("system.launcher/launch",JSONObject().put("id",id))
-                                }
-                            }
-                        }
-                    } else if(msg.optString("type") == "error") report("LG hatası: ${msg.optString("error")}")
+                        val field = if (isInput) "devices" else if (payload.has("launchPoints")) "launchPoints" else "apps"
+                        val items = payload.optJSONArray(field) ?: JSONArray()
+                        runOnUiThread { if (token == generation) renderCatalog(items, isInput) }
+                    } else if (msg.optString("id") == pendingRequestId) {
+                        runOnUiThread { if (token == generation) report("LG açılış komutunu aldı; aktif kaynak doğrulanıyor.") }
+                    }
                 } catch(e: Exception) { report("Yanıt hatası: ${e.message}") }
             }
             override fun onFailure(ws: WebSocket,t: Throwable,response: Response?) { recover(token, "LG bağlantısı koptu") }
@@ -270,11 +281,20 @@ class MainActivity : Activity() {
         if (app == boxApp && boxApp.isNotBlank()) {
             physicalMode.isChecked = false
         }
-        // Only an explicit LG launch arms routing. Unknown source changes never capture keys.
+        if (pendingLaunch == app) {
+            pendingLaunch = null
+            pendingRequestId = null
+            if (autoArmed && paired && pointerReady && KeyProbeService.connected && !app.contains("hdmi", true) && app != boxApp) physicalMode.isChecked = true
+            report("LG uygulaması açıldı.")
+        }
     }
     private val sourcePoll = object : Runnable {
         override fun run() {
             if (paired) request("com.webos.applicationManager/getForegroundAppInfo")
+            if (pendingLaunch != null && android.os.SystemClock.elapsedRealtime() > launchDeadline) {
+                pendingLaunch = null; pendingRequestId = null; physicalMode.isChecked = false
+                report("LG uygulama açılışı doğrulanamadı. Tekrar deneyin.")
+            }
             if (autoArmed && android.os.SystemClock.elapsedRealtime() - lastForegroundAt > 10000) {
                 stopAuto()
                 physicalMode.isChecked = false
@@ -282,21 +302,69 @@ class MainActivity : Activity() {
             handler.postDelayed(this, 3000)
         }
     }
-    private fun launchTarget(uri: String, payload: JSONObject) {
-        if (autoArmed && paired && pointerReady && KeyProbeService.connected) {
-            val target = payload.optString("id", payload.optString("inputId"))
-            if (uri == "tv/switchInput" || target.isBlank() || target.contains("hdmi", true)) {
-                physicalMode.isChecked = false
-            } else {
-                physicalMode.isChecked = true
+    private fun clearCatalog() {
+        if (::appList.isInitialized) appList.removeAllViews()
+        if (::inputList.isInitialized) inputList.removeAllViews()
+        pendingLaunch = null; pendingRequestId = null
+        appListRequestId = null; fallbackListRequestId = null
+    }
+    private fun loadApps() {
+        if (!paired) { report("Önce LG TV ile eşleştirin."); return }
+        appListRequestId = "apps-" + java.util.UUID.randomUUID()
+        fallbackListRequestId = null
+        request("com.webos.applicationManager/listLaunchPoints", id = appListRequestId!!)
+    }
+    private fun handleRequestError(id: String, error: String) {
+        when (id) {
+            appListRequestId -> {
+                appListRequestId = null
+                fallbackListRequestId = "apps-fallback-" + java.util.UUID.randomUUID()
+                request("com.webos.applicationManager/listApps", id = fallbackListRequestId!!)
             }
+            pendingRequestId -> {
+                pendingLaunch = null; pendingRequestId = null
+                physicalMode.isChecked = false
+                report("LG açılış hatası: $error")
+            }
+            else -> if (!id.startsWith("source-")) report("LG hatası: $error")
         }
-        request(uri, payload)
+    }
+    private fun renderCatalog(items: JSONArray, isInput: Boolean) {
+        val panel = if (isInput) inputList else appList
+        panel.removeAllViews()
+        val entries = linkedMapOf<String, String>()
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val id = item.optString("id").trim()
+            if (id.isBlank()) continue
+            if (!isInput && item.has("visible") && !item.optBoolean("visible", true)) continue
+            val title = item.optString(if (isInput) "label" else "title", id).ifBlank { id }
+            entries[id] = title
+        }
+        panel.addView(TextView(this).apply { text = if (isInput) "TV girişleri: ${entries.size}" else "LG uygulamaları: ${entries.size}" })
+        for ((id, title) in entries.entries.sortedBy { it.value.lowercase(java.util.Locale.ROOT) }) {
+            panel.addView(Button(this).apply {
+                text = title
+                setOnClickListener {
+                    if (isInput) launchTarget("tv/switchInput", JSONObject().put("inputId", id))
+                    else launchTarget("system.launcher/launch", JSONObject().put("id", id))
+                }
+            })
+        }
+    }
+    private fun launchTarget(uri: String, payload: JSONObject) {
+        if (!paired) { report("Önce LG TV ile eşleştirin."); return }
+        physicalMode.isChecked = false
+        pendingLaunch = if (uri == "system.launcher/launch") payload.optString("id").takeIf { it.isNotBlank() } else null
+        launchDeadline = android.os.SystemClock.elapsedRealtime() + 12000
+        pendingRequestId = "launch-" + java.util.UUID.randomUUID()
+        request(uri, payload, pendingRequestId!!)
+        report("LG açılış komutu gönderildi.")
     }
     private fun String.toHttpUrlOrNullCompat(): HttpUrl? = try { Request.Builder().url(this).build().url } catch(e: Exception) { null }
-    private fun request(uri: String,payload: JSONObject = JSONObject()) {
+    private fun request(uri: String,payload: JSONObject = JSONObject(), id: String = (if (uri.endsWith("getForegroundAppInfo")) "source-" else "req-") + java.util.UUID.randomUUID()) {
         if(!paired) { report("Önce LG TV ile eşleştirin."); return }
-        if(control?.send(JSONObject().put("type","request").put("id",java.util.UUID.randomUUID().toString()).put("uri","ssap://$uri").put("payload",payload).toString()) != true) report("LG bağlantısı yok")
+        if(control?.send(JSONObject().put("type","request").put("id",id).put("uri","ssap://$uri").put("payload",payload).toString()) != true) report("LG bağlantısı yok")
     }
     private fun key(name: String) {
         if(!paired || !pointerReady || pointer?.send("type:button\nname:$name\n\n") != true) report("Kumanda bağlantısı hazır değil")
