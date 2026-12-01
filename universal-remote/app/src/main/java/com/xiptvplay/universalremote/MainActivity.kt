@@ -67,7 +67,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – TV Kontrol Merkezi"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Magic Remote ve Klavye"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -143,6 +143,60 @@ class MainActivity : Activity() {
         content.addView(row)
         button("Aşağı") { key("DOWN") }
         button("Geri") { key("BACK") }
+        createPage("Magic Remote ve klavye")
+        content.addView(TextView(this).apply {
+            text = "Yön tuşlarıyla imleci hareket ettirmek için imleç alanını seçin. OK: tıkla. Geri: normal menüye dön."
+            textSize = 17f
+        })
+        val mousePad = Button(this).apply {
+            text = "İMLEÇ ALANI\n▲  ◀  OK  ▶  ▼"
+            cardStyle(this)
+            setOnClickListener { pointerPacket("type:click\n\n") }
+            setOnKeyListener { _, code, event ->
+                val step = if (event.repeatCount > 3) 45 else 18
+                val delta = when (code) {
+                    android.view.KeyEvent.KEYCODE_DPAD_UP -> 0 to -step
+                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> 0 to step
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> -step to 0
+                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> step to 0
+                    else -> null
+                }
+                if (delta == null || !paired || !pointerReady) false
+                else {
+                    if (event.action == android.view.KeyEvent.ACTION_DOWN) movePointer(delta.first, delta.second)
+                    true
+                }
+            }
+        }
+        content.addView(mousePad, LinearLayout.LayoutParams(-1, dp(120)))
+        button("İmleç tıkla") { pointerPacket("type:click\n\n") }
+        button("Yukarı kaydır") { pointerPacket("type:scroll\ndx:0\ndy:-80\n\n") }
+        button("Aşağı kaydır") { pointerPacket("type:scroll\ndx:0\ndy:80\n\n") }
+        button("LG geri") { key("BACK") }
+        content.addView(TextView(this).apply {
+            text = "LG üzerinde yazı alanı açıkken metni girin ve gönderin. Metin saklanmaz."
+            textSize = 17f
+        })
+        val remoteText = EditText(this).apply {
+            hint = "LG televizyona gönderilecek metin"
+            setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            filters = arrayOf(android.text.InputFilter.LengthFilter(1000))
+        }
+        content.addView(remoteText)
+        button("Metni LG'ye gönder") {
+            val value = remoteText.text.toString()
+            if (value.isNotEmpty() && paired) {
+                request("com.webos.service.ime/insertText", JSONObject().put("text", value).put("replace", 0), "ime-" + java.util.UUID.randomUUID())
+            } else report("Bağlantıyı ve yazılacak metni kontrol edin.")
+        }
+        button("LG metninden bir karakter sil") {
+            request("com.webos.service.ime/deleteCharacters", JSONObject().put("count", 1), "ime-" + java.util.UUID.randomUUID())
+        }
+        button("LG klavye Enter") {
+            request("com.webos.service.ime/sendEnterKey", id = "ime-" + java.util.UUID.randomUUID())
+        }
+        button("Yerel metni temizle") { remoteText.text.clear() }
         createPage("Uydu ve kanallar")
         button("Canlı TV / Uydu") { openLiveTv() }
         channelLabel = TextView(this).apply { text = "Aktif kanal: bilinmiyor"; textSize = 18f }
@@ -198,6 +252,7 @@ class MainActivity : Activity() {
     private fun showPage(name: String) {
         val page = pages[name] ?: return
         currentPage = name
+        if (name == "Magic Remote ve klavye") { stopAuto(); physicalMode.isChecked = false }
         dashboardScroll.visibility = android.view.View.GONE
         pages.values.forEach { it.visibility = if (it === page) android.view.View.VISIBLE else android.view.View.GONE }
         page.scrollTo(0,0)
@@ -212,6 +267,7 @@ class MainActivity : Activity() {
             "TV girişleri" to { showPage("TV girişleri") },
             "Uydu ve kanallar" to { showPage("Uydu ve kanallar") },
             "LG kumanda" to { showPage("LG kumanda") },
+            "Magic Remote ve klavye" to { showPage("Magic Remote ve klavye") },
             "Bağlantı ve ayarlar" to { showPage("Bağlantı ve ayarlar") },
             "Google TV ana ekranı" to {
                 stopAuto(); physicalMode.isChecked = false
@@ -379,6 +435,8 @@ class MainActivity : Activity() {
                         val field = if (isInput) "devices" else if (payload.has("launchPoints")) "launchPoints" else "apps"
                         val items = payload.optJSONArray(field) ?: JSONArray()
                         runOnUiThread { if (token == generation) renderCatalog(items, isInput) }
+                    } else if (msg.optString("id").startsWith("ime-") && payload.optBoolean("returnValue", false)) {
+                        report("LG klavye komutu onaylandı.")
                     } else if (msg.optString("id") == pendingRequestId) {
                         runOnUiThread { if (token == generation) report("LG açılış komutunu aldı; aktif kaynak doğrulanıyor.") }
                     }
@@ -532,8 +590,21 @@ class MainActivity : Activity() {
         if(!paired) { report("Önce LG TV ile eşleştirin."); return }
         if(control?.send(JSONObject().put("type","request").put("id",id).put("uri","ssap://$uri").put("payload",payload).toString()) != true) report("LG bağlantısı yok")
     }
+    private fun pointerPacket(packet: String): Boolean {
+        val socket = pointer
+        if (!paired || !pointerReady || socket == null) {
+            report("Kumanda bağlantısı hazır değil")
+            return false
+        }
+        // Do not accumulate stale mouse actions on a congested connection.
+        if (socket.queueSize() > 8192L) return false
+        return socket.send(packet)
+    }
+    private fun movePointer(dx: Int, dy: Int) {
+        pointerPacket("type:move\ndx:${dx.coerceIn(-100,100)}\ndy:${dy.coerceIn(-100,100)}\ndown:0\n\n")
+    }
     private fun key(name: String) {
-        if(!paired || !pointerReady || pointer?.send("type:button\nname:$name\n\n") != true) report("Kumanda bağlantısı hazır değil")
+        pointerPacket("type:button\nname:$name\n\n")
     }
     override fun onDestroy() { KeyProbeService.clearRoute(); KeyProbeService.observer = null; stopped = true; handler.removeCallbacksAndMessages(null); generation++; paired = false; pointerReady = false; pointer?.cancel(); control?.cancel(); discoveryExecutor.shutdownNow(); client.dispatcher.executorService.shutdown(); super.onDestroy() }
 }
