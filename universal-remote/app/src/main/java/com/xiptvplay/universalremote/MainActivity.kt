@@ -259,7 +259,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Hızlı Kontrol ve Arka Plan"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Kesintisiz Kumanda"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -369,6 +369,7 @@ class MainActivity : Activity() {
         }
         content.addView(channelKeyOption)
         createPage("Bağlantı tanılama")
+        button("Arka plan kumanda devri testi") { startHandoffTest() }
         diagnosticLabel = TextView(this).apply { textSize = 19f; setTextColor(0xFFF3F7FF.toInt()) }
         content.addView(diagnosticLabel)
         button("Durumu yenile") { refreshDiagnostics() }
@@ -679,6 +680,19 @@ class MainActivity : Activity() {
             pollForeground()
         }
     }
+    private var handoffTestUntil = 0L
+    private fun startHandoffTest() {
+        if (!paired || !pointerReady || !KeyProbeService.connected || !autoPreference() ||
+            !BackgroundRouteSafety.validBox(boxApp) || !preferences.getBoolean("standby_enabled",false)) {
+            report("Önce otomatik kumanda kurulumu ve arka plan bağlantısı etkin olmalı."); return
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Arka plan kumanda testi")
+            .setMessage("Canlı TV açılacak. Kaynak ve kumanda doğrulanınca uygulama ekranı kapatılacak ve kumanda servisi bağlantıyı devralacak. HOME ile Google TV'ye dönebilirsiniz. İlk birkaç saniye tuşlara basmayın.")
+            .setPositiveButton("Testi başlat") { _, _ ->
+                openLiveTv()
+                handoffTestUntil = android.os.SystemClock.elapsedRealtime() + 12000L
+            }.setNegativeButton("İptal",null).show()
+    }
     private fun openLiveTv() {
         launchTarget("system.launcher/launch", JSONObject().put("id", "com.webos.app.livetv"))
         if (paired) livePendingUntil = android.os.SystemClock.elapsedRealtime() + 12000
@@ -871,6 +885,7 @@ class MainActivity : Activity() {
         handler.postDelayed(task, delay)
     }
     private fun stopAuto() {
+        handoffTestUntil = 0L
         autoArmed = false
         homeTransitionUntil = 0L
         clearSettingsRoute()
@@ -1047,6 +1062,19 @@ class MainActivity : Activity() {
             }
             if (homeTransitionUntil > 0 && android.os.SystemClock.elapsedRealtime() > homeTransitionUntil) homeTransitionUntil = 0L
             if (autoArmed && !KeyProbeService.connected) { lastRouteExit = "Erişilebilirlik bağlantısı kesildi"; stopAuto(); physicalMode.isChecked = false }
+            if (handoffTestUntil > 0L) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now > handoffTestUntil) {
+                    handoffTestUntil = 0L
+                    report("Arka plan testi iptal: canlı TV kumandası doğrulanamadı.")
+                } else if (autoArmed && routeKeys && KeyProbeService.router != null && paired && pointerReady &&
+                    BackgroundRouteSafety.valid(foregroundApp,boxApp,now,lastForegroundAt) &&
+                    foregroundApp == "com.webos.app.livetv" && pendingLaunch == null) {
+                    handoffTestUntil = 0L
+                    finish()
+                    return
+                }
+            }
             if (currentPage == "Bağlantı tanılama" || currentPage == "Bağlantı ve ayarlar") refreshDiagnostics()
             handler.postDelayed(this, 3000)
         }
@@ -1337,6 +1365,7 @@ class MainActivity : Activity() {
         }
     }
     private fun launchTarget(uri: String, payload: JSONObject) {
+        handoffTestUntil = 0L
         if (!paired) { report("Önce LG TV ile eşleştirin."); return }
         cancelNumber()
         clearHdmiReturn()
@@ -1377,7 +1406,7 @@ class MainActivity : Activity() {
     }
     override fun onDestroy() {
         clearHdmiReturn()
-        val handoff = if (!isChangingConfigurations && autoArmed && routeKeys && KeyProbeService.router != null &&
+        val handoff = if (!isChangingConfigurations && settingsRouteUntil == 0L && autoArmed && routeKeys && KeyProbeService.router != null &&
             paired && pointerReady && preferences.getBoolean("standby_enabled", false) &&
             BackgroundRouteSafety.valid(foregroundApp, boxApp, android.os.SystemClock.elapsedRealtime(), lastForegroundAt))
             foregroundApp else null

@@ -22,6 +22,7 @@ internal class StandbyConnection(context: Context) {
     private var grant: String? = null
     private var grantUntil = 0L
     private var routed = false
+    private var routedSource = ""
     private var source = ""
     private var sourceAt = 0L
     private var box = ""
@@ -32,7 +33,7 @@ internal class StandbyConnection(context: Context) {
         override fun run() {
             if (!enabled || !controlReady) return
             val now = android.os.SystemClock.elapsedRealtime()
-            if (routed && !BackgroundRouteSafety.valid(source, box, now, sourceAt)) revoke()
+            if (routed && !BackgroundRouteSafety.sameSource(source, routedSource, box, now, sourceAt)) revoke()
             if (grant != null && now > grantUntil) revoke()
             if (routed || grant != null) {
                 if (pollId == null || now - pollAt >= 6000L) {
@@ -48,7 +49,8 @@ internal class StandbyConnection(context: Context) {
         socket?.send(JSONObject().put("type","request").put("id",id).put("uri","ssap://$uri").put("payload",payload).toString()) == true
     private fun revoke() {
         if (routed) KeyProbeService.clearRoute()
-        routed = false; grant = null; sourceAt = 0L; pollId = null
+        if (routed || grant != null) status = "LG hazır; kumanda devri kapalı"
+        routed = false; routedSource = ""; grant = null; sourceAt = 0L; pollId = null
         pointerReady = false; pointer?.cancel(); pointer = null
         handler.removeCallbacks(poll)
     }
@@ -56,16 +58,19 @@ internal class StandbyConnection(context: Context) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (routed || !pointerReady || grant != source || now > grantUntil ||
             !BackgroundRouteSafety.valid(source, box, now, sourceAt)) return
-        grant = null; routed = true
+        grant = null; routed = true; routedSource = source
+        status = "Arka plan kumandası etkin: $source"
+        android.util.Log.i("XIPTVRemote", "Standby route active: $source")
         KeyProbeService.router = { name ->
             val mapped = if (prefs.getBoolean("channel_keys", false) && source == "com.webos.app.livetv") when(name) {
                 "UP" -> "CHANNELUP"; "DOWN" -> "CHANNELDOWN"; else -> name
             } else name
             val ws = pointer
-            routed && pointerReady && BackgroundRouteSafety.valid(source, box, android.os.SystemClock.elapsedRealtime(), sourceAt) &&
+            routed && pointerReady && BackgroundRouteSafety.sameSource(source, routedSource, box, android.os.SystemClock.elapsedRealtime(), sourceAt) &&
                 ws != null && ws.queueSize() <= 8192L && ws.send(RemotePacket.button(mapped))
         }
         KeyProbeService.onExit = { reason ->
+            android.util.Log.i("XIPTVRemote", "Standby route exit: $reason")
             revoke()
             if ((reason == "HOME" || reason == "Uzun Geri basışı") && BackgroundRouteSafety.validBox(box))
                 send("system.launcher/launch", "standby-return", JSONObject().put("id", box))
@@ -75,7 +80,8 @@ internal class StandbyConnection(context: Context) {
     private var attempt = 0
     private val retry = Runnable { connect() }
     fun start(source: String? = null) {
-        if (enabled) return
+        if (enabled && source == null) return
+        if (enabled) stop()
         grant = source
         grantUntil = android.os.SystemClock.elapsedRealtime() + 15000L
         enabled = true
@@ -142,7 +148,8 @@ internal class StandbyConnection(context: Context) {
                             pollId = null
                             source = payload.optString("appId")
                             sourceAt = android.os.SystemClock.elapsedRealtime()
-                            if (!BackgroundRouteSafety.valid(source, box, sourceAt, sourceAt) || (grant != null && grant != source)) revoke()
+                            if (!BackgroundRouteSafety.valid(source, box, sourceAt, sourceAt) ||
+                                (grant != null && grant != source) || (routed && source != routedSource)) revoke()
                             else maybeRoute()
                         } else if (id == "standby-pointer" && grant != null) {
                             val url = payload.optString("socketPath")
