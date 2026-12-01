@@ -1,5 +1,5 @@
 name: Build Universal Remote APK
-run-name: 'Build #${{ github.run_number }} - v0.9.0 - Arka Plan Kararliligi'
+run-name: 'Build #${{ github.run_number }} - v0.9.1 - Kalici APK Imzasi'
 on:
   push:
     branches: [feat/universal-remote]
@@ -49,7 +49,44 @@ jobs:
             fi
             sleep $((attempt * 60))
           done
+      - name: Prepare persistent signing key
+        id: signing
+        env:
+          REMOTE_KEYSTORE_BASE64: ${{ secrets.REMOTE_KEYSTORE_BASE64 }}
+          REMOTE_KEYSTORE_PASSWORD: ${{ secrets.REMOTE_KEYSTORE_PASSWORD }}
+          REMOTE_KEY_PASSWORD: ${{ secrets.REMOTE_KEY_PASSWORD }}
+          REMOTE_CERT_SHA256: ${{ secrets.REMOTE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$REMOTE_KEYSTORE_BASE64" ] && [ -z "$REMOTE_KEYSTORE_PASSWORD" ] && [ -z "$REMOTE_KEY_PASSWORD" ] && [ -z "$REMOTE_CERT_SHA256" ]; then
+            echo "::warning::Persistent signing not configured. Only a clearly labeled DEBUG preview will be published."
+            echo "mode=DEBUG-PREVIEW" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          test -n "$REMOTE_KEYSTORE_BASE64" && test -n "$REMOTE_KEYSTORE_PASSWORD" && test -n "$REMOTE_KEY_PASSWORD" && test -n "$REMOTE_CERT_SHA256"
+          umask 077
+          printf '%s' "$REMOTE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/remote-signing.p12"
+          echo "mode=SIGNED" >> "$GITHUB_OUTPUT"
+      - name: Sign APK with persistent key
+        if: steps.signing.outputs.mode == 'SIGNED'
+        env:
+          REMOTE_KEYSTORE_PASSWORD: ${{ secrets.REMOTE_KEYSTORE_PASSWORD }}
+          REMOTE_KEY_PASSWORD: ${{ secrets.REMOTE_KEY_PASSWORD }}
+          REMOTE_CERT_SHA256: ${{ secrets.REMOTE_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/remote-signing.p12" --ks-key-alias universal-remote --ks-pass env:REMOTE_KEYSTORE_PASSWORD --key-pass env:REMOTE_KEY_PASSWORD --out "$RUNNER_TEMP/remote-signed.apk" "$apk"
+          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/remote-signed.apk" > "$RUNNER_TEMP/remote-cert.txt"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/remote-cert.txt" | tr '[:upper:]' '[:lower:]')"
+          expected="$(printf '%s' "$REMOTE_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          test "${#actual}" = 64
+          test "$actual" = "$expected" || { echo "::error::Signing certificate mismatch"; exit 1; }
+          mv "$RUNNER_TEMP/remote-signed.apk" "$apk"
       - name: Verify APK
+        env:
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
         run: |
           set -euo pipefail
           apk=app/build/outputs/apk/debug/app-debug.apk
@@ -58,9 +95,12 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee /tmp/remote-badging.txt
           grep -q "package: name='com.xiptvplay.universalremote'" /tmp/remote-badging.txt
           mkdir -p dist
-          cp "$apk" "dist/XIPTV-Universal-Remote-v0.9.0-build-${GITHUB_RUN_NUMBER}-Arka-Plan-Kararliligi.apk"
+          cp "$apk" "dist/XIPTV-Universal-Remote-v0.9.1-build-${GITHUB_RUN_NUMBER}-Kalici-APK-Imzasi-${SIGNING_MODE}.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: XIPTV-Universal-Remote-v0.9.0-build-${{ github.run_number }}-Arka-Plan-Kararliligi
+          name: XIPTV-Universal-Remote-v0.9.1-build-${{ github.run_number }}-Kalici-APK-Imzasi-${{ steps.signing.outputs.mode }}
           path: universal-remote/dist/*.apk
           if-no-files-found: error
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/remote-signing.p12" "$RUNNER_TEMP/remote-signed.apk" "$RUNNER_TEMP/remote-cert.txt"
