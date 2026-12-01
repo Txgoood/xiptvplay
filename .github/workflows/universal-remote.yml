@@ -1,5 +1,5 @@
 name: Build Universal Remote APK
-run-name: 'Build #${{ github.run_number }} - v0.7.1 - LG TV Ayarlari'
+run-name: 'Build #${{ github.run_number }} - v0.8.0 - Favoriler ve Kumanda'
 on:
   push:
     branches: [feat/universal-remote]
@@ -58,9 +58,9 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee /tmp/remote-badging.txt
           grep -q "package: name='com.xiptvplay.universalremote'" /tmp/remote-badging.txt
           mkdir -p dist
-          cp "$apk" "dist/XIPTV-Universal-Remote-v0.7.1-build-${GITHUB_RUN_NUMBER}-LG-TV-Ayarlari.apk"
+          cp "$apk" "dist/XIPTV-Universal-Remote-v0.8.0-build-${GITHUB_RUN_NUMBER}-Favoriler-Kumanda.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: XIPTV-Universal-Remote-v0.7.1-build-${{ github.run_number }}-LG-TV-Ayarlari
+          name: XIPTV-Universal-Remote-v0.8.0-build-${{ github.run_number }}-Favoriler-Kumanda
           path: universal-remote/dist/*.apk
           if-no-files-found: error

@@ -30,6 +30,8 @@ class MainActivity : Activity() {
     private lateinit var audioLabel: TextView
     private var tvVolume: Int? = null
     private var tvMuted: Boolean? = null
+    private lateinit var favoritesPanel: LinearLayout
+    private var channelKeys = false
     private lateinit var channelList: LinearLayout
     private lateinit var channelLabel: TextView
     private var livePendingUntil = 0L
@@ -70,7 +72,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – LG TV Ayarları"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Favoriler ve Kumanda"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -104,7 +106,14 @@ class MainActivity : Activity() {
                     isChecked = false
                     report("Önce LG bağlantısını kurun ve erişilebilirlik servisini açın.")
                 } else if (routeKeys) {
-                    KeyProbeService.router = { name -> paired && pointerReady && pointer?.send("type:button\nname:$name\n\n") == true }
+                    KeyProbeService.router = { name ->
+                        val mapped = if (channelKeys && foregroundApp == "com.webos.app.livetv") when (name) {
+                            "UP" -> "CHANNELUP"
+                            "DOWN" -> "CHANNELDOWN"
+                            else -> name
+                        } else name
+                        paired && pointerReady && pointer?.send("type:button\nname:$mapped\n\n") == true
+                    }
                     KeyProbeService.onExit = { runOnUiThread { stopAuto(); routeKeys = false; physicalMode.isChecked = false; report("Google TV tuş modu geri yüklendi.") } }
                 } else {
                     KeyProbeService.clearRoute()
@@ -136,6 +145,19 @@ class MainActivity : Activity() {
             }
         }
         content.addView(autoMode)
+        val channelKeyOption = CheckBox(this).apply {
+            text = "Canlı TV'de yukarı/aşağı: kanal değiştir"
+            isChecked = preferences.getBoolean("channel_keys", false)
+            channelKeys = isChecked
+            setOnCheckedChangeListener { _, enabled ->
+                channelKeys = enabled
+                preferences.edit().putBoolean("channel_keys", enabled).apply()
+            }
+        }
+        content.addView(channelKeyOption)
+        createPage("Favoriler")
+        favoritesPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(favoritesPanel)
         createPage("LG kumanda")
         button("LG ana menüsü") { openLgHome() }
         button("Yukarı") { key("UP") }
@@ -293,6 +315,7 @@ class MainActivity : Activity() {
     private fun showPage(name: String) {
         val page = pages[name] ?: return
         currentPage = name
+        if (name == "Favoriler") renderFavorites()
         if (name == "LG TV ayarları" && paired) refreshAudio()
         if (name == "Magic Remote ve klavye") { stopAuto(); physicalMode.isChecked = false }
         dashboardScroll.visibility = android.view.View.GONE
@@ -305,6 +328,7 @@ class MainActivity : Activity() {
         val cards = listOf(
             "Canlı TV / Uydu" to { openLiveTv() },
             "LG ana ekranı" to { openLgHome() },
+            "Favoriler" to { showPage("Favoriler") },
             "LG uygulamaları" to { showPage("LG uygulamaları") },
             "TV girişleri" to { showPage("TV girişleri") },
             "Uydu ve kanallar" to { showPage("Uydu ve kanallar") },
@@ -422,11 +446,13 @@ class MainActivity : Activity() {
         }
         clearCatalog()
         activeIp = ip
+        renderFavorites()
         boxApp = preferences.getString("box_app_$ip", "") ?: ""
         foregroundApp = ""
         lastForegroundAt = 0L
         val token = ++generation
         paired = false; pointerReady = false; pointer?.cancel(); pointer = null; control?.cancel()
+        renderFavorites()
         report("LG bağlantısı kuruluyor...")
         control = client.newWebSocket(Request.Builder().url("ws://$ip:3000").build(), object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
@@ -598,7 +624,7 @@ class MainActivity : Activity() {
                 val token = generation
                 android.app.AlertDialog.Builder(this@MainActivity).setTitle("TV kanalları")
                     .setItems(labels.toTypedArray()) { _, index ->
-                        if (paired && token == generation) changeChannel("tv/openChannel", JSONObject().put("channelId", ids[index]))
+                        if (paired && token == generation) favoriteActions("channel", ids[index], labels[index])
                     }.setNegativeButton("İptal", null).show()
             }
         })
@@ -642,10 +668,84 @@ class MainActivity : Activity() {
                 text = title
                 cardStyle(this)
                 setOnClickListener {
-                    if (isInput) launchTarget("tv/switchInput", JSONObject().put("inputId", id))
-                    else launchTarget("system.launcher/launch", JSONObject().put("id", id))
+                    favoriteActions(if (isInput) "input" else "app", id, title)
                 }
             })
+        }
+    }
+    private fun favoriteKey(): String = "favorites_$activeIp"
+    private fun favorites(): JSONArray = try {
+        JSONArray(preferences.getString(favoriteKey(), "[]") ?: "[]")
+    } catch (_: Exception) { JSONArray() }
+    private fun isFavorite(kind: String, id: String): Boolean {
+        val items = favorites()
+        return (0 until items.length()).any { i ->
+            val item = items.optJSONObject(i)
+            item?.optString("kind") == kind && item.optString("id") == id
+        }
+    }
+    private fun toggleFavorite(kind: String, id: String, title: String) {
+        if (!paired || activeIp.isBlank()) return
+        val items = favorites()
+        val exists = isFavorite(kind, id)
+        val updated = JSONArray()
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            if (item.optString("kind") != kind || item.optString("id") != id) updated.put(item)
+        }
+        if (!exists) {
+            if (updated.length() >= 100) { report("En fazla 100 favori kaydedilebilir."); return }
+            updated.put(JSONObject().put("kind", kind).put("id", id).put("title", title))
+        }
+        preferences.edit().putString(favoriteKey(), updated.toString()).apply()
+        renderFavorites()
+        report(if (exists) "Favoriden çıkarıldı." else "Favoriye eklendi.")
+    }
+    private fun openFavorite(kind: String, id: String) {
+        if (!paired) { report("Önce LG TV ile eşleştirin."); return }
+        when (kind) {
+            "input" -> launchTarget("tv/switchInput", JSONObject().put("inputId", id))
+            "app" -> launchTarget("system.launcher/launch", JSONObject().put("id", id))
+            "channel" -> changeChannel("tv/openChannel", JSONObject().put("channelId", id))
+        }
+    }
+    private fun favoriteActions(kind: String, id: String, title: String) {
+        if (!paired) { report("Önce LG TV ile eşleştirin."); return }
+        val token = generation
+        val exists = isFavorite(kind, id)
+        android.app.AlertDialog.Builder(this).setTitle(title)
+            .setItems(arrayOf("Aç / İzle", if (exists) "Favoriden çıkar" else "Favoriye ekle")) { _, index ->
+                if (paired && generation == token) {
+                    if (index == 0) openFavorite(kind, id) else toggleFavorite(kind, id, title)
+                }
+            }.setNegativeButton("İptal", null).show()
+    }
+    private fun renderFavorites() {
+        if (!::favoritesPanel.isInitialized) return
+        favoritesPanel.removeAllViews()
+        if (activeIp.isBlank()) {
+            favoritesPanel.addView(TextView(this).apply { text = "Önce televizyon seçin." })
+            return
+        }
+        val items = favorites()
+        favoritesPanel.addView(TextView(this).apply { text = "Favoriler: " + items.length() })
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val kind = item.optString("kind")
+            val id = item.optString("id")
+            val title = item.optString("title")
+            val token = generation
+            val ip = activeIp
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(Button(this).apply {
+                text = title; cardStyle(this)
+                setOnClickListener { if (token == generation && ip == activeIp) openFavorite(kind,id) }
+            }, LinearLayout.LayoutParams(0,-2,1f))
+            row.addView(Button(this).apply {
+                text = "Kaldır"; cardStyle(this)
+                setOnClickListener { if (token == generation && ip == activeIp) toggleFavorite(kind,id,title) }
+            })
+            favoritesPanel.addView(row)
         }
     }
     private fun launchTarget(uri: String, payload: JSONObject) {
