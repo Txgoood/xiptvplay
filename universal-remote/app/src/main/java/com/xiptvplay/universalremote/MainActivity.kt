@@ -26,6 +26,12 @@ class MainActivity : Activity() {
     private var stopped = false
     private lateinit var physicalMode: ToggleButton
     private var routeKeys = false
+    private var foregroundApp = ""
+    private var boxApp = ""
+    private var autoArmed = false
+    private var lastForegroundAt = 0L
+    private lateinit var sourceLabel: TextView
+    private lateinit var autoMode: CheckBox
     private val maxRetries = 8
     private val discoveryExecutor = Executors.newSingleThreadExecutor()
     private lateinit var discoverButton: Button
@@ -40,7 +46,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40,24,40,24) }
         setContentView(ScrollView(this).apply { addView(content) })
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Arka Plan Kumanda"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Otomatik Mod Takibi"; textSize = 22f }
         content.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         content.addView(status)
@@ -69,15 +75,38 @@ class MainActivity : Activity() {
                     report("Önce LG bağlantısını kurun ve erişilebilirlik servisini açın.")
                 } else if (routeKeys) {
                     KeyProbeService.router = { name -> paired && pointerReady && pointer?.send("type:button\nname:$name\n\n") == true }
-                    KeyProbeService.onExit = { runOnUiThread { routeKeys = false; physicalMode.isChecked = false; report("Google TV tuş modu geri yüklendi.") } }
-                    key("HOME")
+                    KeyProbeService.onExit = { runOnUiThread { stopAuto(); routeKeys = false; physicalMode.isChecked = false; report("Google TV tuş modu geri yüklendi.") } }
                 } else {
                     KeyProbeService.clearRoute()
                 }
             }
         }
         content.addView(physicalMode)
-        button("LG ana menüsü") { key("HOME") }
+        sourceLabel = TextView(this).apply { text = "LG aktif kaynak: bilinmiyor"; textSize = 18f }
+        content.addView(sourceLabel)
+        button("TV Box HDMI girişini öğren") {
+            if (!paired || foregroundApp.isBlank() || android.os.SystemClock.elapsedRealtime() - lastForegroundAt > 6000 || !foregroundApp.contains("hdmi", ignoreCase = true)) {
+                report("TV Box görüntüsü açıkken LG aktif HDMI bilgisi gelmesini bekleyin.")
+            } else {
+                boxApp = foregroundApp
+                preferences.edit().putString("box_app_$activeIp", boxApp).apply()
+                report("TV Box girişi kaydedildi: $boxApp")
+            }
+        }
+        autoMode = CheckBox(this).apply {
+            text = "Otomatik LG modu (bu oturum)"
+            setOnCheckedChangeListener { _, enabled ->
+                autoArmed = enabled && paired && pointerReady && KeyProbeService.connected && boxApp.isNotBlank()
+                if (enabled && !autoArmed) {
+                    isChecked = false
+                    report("Önce bağlantı, erişilebilirlik ve TV Box HDMI öğrenme gerekli.")
+                } else if (!enabled) {
+                    physicalMode.isChecked = false
+                }
+            }
+        }
+        content.addView(autoMode)
+        button("LG ana menüsü") { if (autoArmed && paired && pointerReady) physicalMode.isChecked = true; key("HOME") }
         button("Yukarı") { key("UP") }
         val row = LinearLayout(this)
         for ((label,cmd) in listOf("Sol" to "LEFT","OK" to "ENTER","Sağ" to "RIGHT")) {
@@ -90,6 +119,7 @@ class MainActivity : Activity() {
         button("Kanal -") { request("tv/channelDown") }
         button("Girişleri listele") { request("tv/getExternalInputList") }
         button("LG uygulamalarını listele") { request("com.webos.applicationManager/listLaunchPoints") }
+        handler.post(sourcePoll)
         if (host.text.isNotBlank() && !preferences.getString("key_${host.text}", "").isNullOrBlank()) connect()
     }
     private fun button(label: String, action: () -> Unit) {
@@ -127,6 +157,7 @@ class MainActivity : Activity() {
         }
     }
     private fun connect() {
+        stopAuto()
         routeKeys = false; physicalMode.isChecked = false; KeyProbeService.clearRoute()
         val ip = host.text.toString().trim()
         retryTask?.let { handler.removeCallbacks(it) }; retryTask = null
@@ -135,6 +166,7 @@ class MainActivity : Activity() {
         openConnection(ip)
     }
     private fun disconnect() {
+        stopAuto()
         routeKeys = false; physicalMode.isChecked = false; KeyProbeService.clearRoute()
         stopped = true; generation++
         retryTask?.let { handler.removeCallbacks(it) }; retryTask = null
@@ -144,6 +176,7 @@ class MainActivity : Activity() {
     }
     private fun recover(token: Int, reason: String) = runOnUiThread {
         if (isDestroyed || isFinishing || stopped || token != generation || retryTask != null) return@runOnUiThread
+        stopAuto()
         routeKeys = false; physicalMode.isChecked = false; KeyProbeService.clearRoute()
         paired = false; pointerReady = false
         generation++
@@ -165,6 +198,9 @@ class MainActivity : Activity() {
             report("Özel yerel IPv4 adresi girin."); return
         }
         activeIp = ip
+        boxApp = preferences.getString("box_app_$ip", "") ?: ""
+        foregroundApp = ""
+        lastForegroundAt = 0L
         val token = ++generation
         paired = false; pointerReady = false; pointer?.cancel(); pointer = null; control?.cancel()
         report("LG bağlantısı kuruluyor...")
@@ -188,6 +224,10 @@ class MainActivity : Activity() {
                         preferences.edit().putString("host",ip).apply { if(saved.isNotBlank()) putString("key_$ip",saved) }.apply()
                         report("LG eşleştirildi; kumanda bağlantısı kuruluyor.")
                         request("com.webos.service.networkinput/getPointerInputSocket")
+                        request("com.webos.applicationManager/getForegroundAppInfo")
+                    } else if (payload.has("appId")) {
+                        val app = payload.optString("appId")
+                        runOnUiThread { if (token == generation && app.isNotBlank()) updateForeground(app) }
                     } else if (payload.has("socketPath")) {
                         val url = payload.getString("socketPath")
                         val parsed = url.toHttpUrlOrNullCompat()
@@ -206,8 +246,8 @@ class MainActivity : Activity() {
                                 val item = items.optJSONObject(i) ?: continue
                                 val id = item.optString("id")
                                 if(id.isNotBlank()) button(item.optString(if(isInput) "label" else "title",id)) {
-                                    if(isInput) request("tv/switchInput",JSONObject().put("inputId",id))
-                                    else request("system.launcher/launch",JSONObject().put("id",id))
+                                    if(isInput) launchTarget("tv/switchInput",JSONObject().put("inputId",id))
+                                    else launchTarget("system.launcher/launch",JSONObject().put("id",id))
                                 }
                             }
                         }
@@ -218,6 +258,40 @@ class MainActivity : Activity() {
             override fun onClosed(ws: WebSocket,code: Int,reason: String) { recover(token, "LG bağlantısı kapandı") }
             override fun onClosing(ws: WebSocket,code: Int,reason: String) { ws.close(code, null) }
         })
+    }
+    private fun stopAuto() {
+        autoArmed = false
+        if (::autoMode.isInitialized) autoMode.isChecked = false
+    }
+    private fun updateForeground(app: String) {
+        foregroundApp = app
+        lastForegroundAt = android.os.SystemClock.elapsedRealtime()
+        sourceLabel.text = "LG aktif kaynak: $app"
+        if (app == boxApp && boxApp.isNotBlank()) {
+            physicalMode.isChecked = false
+        }
+        // Only an explicit LG launch arms routing. Unknown source changes never capture keys.
+    }
+    private val sourcePoll = object : Runnable {
+        override fun run() {
+            if (paired) request("com.webos.applicationManager/getForegroundAppInfo")
+            if (autoArmed && android.os.SystemClock.elapsedRealtime() - lastForegroundAt > 10000) {
+                stopAuto()
+                physicalMode.isChecked = false
+            }
+            handler.postDelayed(this, 3000)
+        }
+    }
+    private fun launchTarget(uri: String, payload: JSONObject) {
+        if (autoArmed && paired && pointerReady && KeyProbeService.connected) {
+            val target = payload.optString("id", payload.optString("inputId"))
+            if (uri == "tv/switchInput" || target.isBlank() || target.contains("hdmi", true)) {
+                physicalMode.isChecked = false
+            } else {
+                physicalMode.isChecked = true
+            }
+        }
+        request(uri, payload)
     }
     private fun String.toHttpUrlOrNullCompat(): HttpUrl? = try { Request.Builder().url(this).build().url } catch(e: Exception) { null }
     private fun request(uri: String,payload: JSONObject = JSONObject()) {
