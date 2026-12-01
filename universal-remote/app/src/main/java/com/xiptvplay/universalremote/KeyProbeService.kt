@@ -11,6 +11,7 @@ class KeyProbeService : AccessibilityService() {
         internal fun suspendStandby() { activityOwnsConnection = true; instance?.standby?.stop() }
         internal fun resumeStandby(source: String? = null) { activityOwnsConnection = false; instance?.updateStandby(source) }
         internal fun refreshStandby() { instance?.updateStandby() }
+        internal fun standbyStatus(): String = if (activityOwnsConnection) "uygulama bağlantıyı yönetiyor" else instance?.let { if (it::standby.isInitialized) it.standby.status else "hazırlanıyor" } ?: "servis bağlı değil"
         @Volatile internal var observer: ((String) -> Unit)? = null
         @Volatile internal var router: ((String) -> Boolean)? = null
         @Volatile internal var onExit: ((String) -> Unit)? = null

@@ -98,7 +98,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Arka Plan Kumanda Devri"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Otomatik Başlangıç Hazırlığı"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -672,6 +672,8 @@ class MainActivity : Activity() {
     }
     override fun onResume() {
         super.onResume()
+        // Refresh state after returning from Android settings or a suspended activity.
+        if (paired) pollForeground()
         refreshDiagnostics()
     }
     private fun refreshDiagnostics() {
@@ -686,6 +688,8 @@ class MainActivity : Activity() {
             "Android API: ${android.os.Build.VERSION.SDK_INT}",
             "LG eşleştirme: " + if (paired) "hazır" else "bağlı değil",
             "Kumanda soketi: " + if (pointerReady) "hazır" else "bağlı değil",
+            "Açılışta arka plan hazırlığı: " + if (preferences.getBoolean("standby_enabled", false)) "açık" else "kapalı",
+            "Arka plan bağlantısı: " + KeyProbeService.standbyStatus(),
             "Erişilebilirlik: " + if (KeyProbeService.connected) "etkin" else "etkin değil",
             "LG tuş modu: " + if (KeyProbeService.router != null) "etkin" else "kapalı",
             "Otomatik tercih: " + if (autoPreference()) "kayıtlı" else "kapalı",

@@ -15,6 +15,8 @@ internal class StandbyConnection(context: Context) {
     private val client = OkHttpClient.Builder().pingInterval(25, TimeUnit.SECONDS).build()
     private var socket: WebSocket? = null
     private var enabled = false
+    var status = "kapalı"
+        private set
     private var pointer: WebSocket? = null
     private var pointerReady = false
     private var grant: String? = null
@@ -31,7 +33,7 @@ internal class StandbyConnection(context: Context) {
             if (!enabled || !controlReady) return
             val now = android.os.SystemClock.elapsedRealtime()
             if (routed && !BackgroundRouteSafety.valid(source, box, now, sourceAt)) revoke()
-            if (grant != null && now > grantUntil) grant = null
+            if (grant != null && now > grantUntil) revoke()
             if (routed || grant != null) {
                 if (pollId == null || now - pollAt >= 6000L) {
                     val id = "standby-source-" + java.util.UUID.randomUUID()
@@ -77,11 +79,13 @@ internal class StandbyConnection(context: Context) {
         grant = source
         grantUntil = android.os.SystemClock.elapsedRealtime() + 15000L
         enabled = true
+        status = "bağlantı hazırlanıyor"
         attempt = 0
         connect()
     }
     fun stop() {
         enabled = false
+        status = "kapalı"
         revoke(); controlReady = false
         generation++
         handler.removeCallbacksAndMessages(null)
@@ -99,7 +103,12 @@ internal class StandbyConnection(context: Context) {
         val key = prefs.getString("key_$ip", "") ?: ""
         val p = ip.split(".").map { it.toIntOrNull() ?: -1 }
         if (key.isBlank() || p.size != 4 || p.any { it !in 0..255 } ||
-            !(p[0] == 10 || p[0] == 192 && p[1] == 168 || p[0] == 172 && p[1] in 16..31)) return
+            !(p[0] == 10 || p[0] == 192 && p[1] == 168 || p[0] == 172 && p[1] in 16..31)) {
+            enabled = false
+            status = "kayıtlı eşleştirme gerekli"
+            return
+        }
+        status = "LG bağlantısı kuruluyor"
         box = prefs.getString("box_app_$ip", "") ?: ""
         val token = ++generation
         socket = client.newWebSocket(Request.Builder().url("ws://$ip:3000").build(), object : WebSocketListener() {
@@ -120,13 +129,14 @@ internal class StandbyConnection(context: Context) {
                     if (msg.optString("type") == "registered") {
                         registered = true
                         controlReady = true
+                        status = "LG eşleştirmesi hazır"
                         attempt = 0
                         if (grant != null && BackgroundRouteSafety.validBox(box)) {
                             send("com.webos.service.networkinput/getPointerInputSocket", "standby-pointer")
                             handler.removeCallbacks(poll); handler.post(poll)
                         }
                     } else if (msg.optString("type") == "error" || msg.optJSONObject("payload")?.optString("pairingType") == "PROMPT") {
-                        if (!registered) stop() else revoke()
+                        if (!registered) { stop(); status = "eşleştirme onayı gerekli" } else revoke()
                     } else if (registered) {
                         val payload = msg.optJSONObject("payload") ?: JSONObject()
                         val id = msg.optString("id")
@@ -167,6 +177,8 @@ internal class StandbyConnection(context: Context) {
         socket?.cancel(); socket = null
         attempt = (attempt + 1).coerceAtMost(6)
         handler.removeCallbacks(retry)
-        handler.postDelayed(retry, ReconnectPolicy.standbyDelaySeconds(attempt) * 1000L)
+        val delay = ReconnectPolicy.standbyDelaySeconds(attempt)
+        status = "LG bekleniyor ($delay sn)"
+        handler.postDelayed(retry, delay * 1000L)
     }
 }
