@@ -6,6 +6,11 @@ import android.view.accessibility.AccessibilityEvent
 
 class KeyProbeService : AccessibilityService() {
     companion object {
+        private var instance: KeyProbeService? = null
+        private var activityOwnsConnection = false
+        internal fun suspendStandby() { activityOwnsConnection = true; instance?.standby?.stop() }
+        internal fun resumeStandby() { activityOwnsConnection = false; refreshStandby() }
+        internal fun refreshStandby() { instance?.updateStandby() }
         @Volatile internal var observer: ((String) -> Unit)? = null
         @Volatile internal var router: ((String) -> Boolean)? = null
         @Volatile internal var onExit: (() -> Unit)? = null
@@ -16,9 +21,18 @@ class KeyProbeService : AccessibilityService() {
         }
     }
     private val consumed = mutableSetOf<Int>()
+    private lateinit var standby: StandbyConnection
+    private fun updateStandby() {
+        if (!::standby.isInitialized) return
+        if (activityOwnsConnection || !getSharedPreferences("tv", MODE_PRIVATE).getBoolean("standby_enabled", false)) standby.stop()
+        else standby.start()
+    }
     override fun onServiceConnected() {
         super.onServiceConnected()
         connected = true
+        instance = this
+        if (!::standby.isInitialized) standby = StandbyConnection(this)
+        updateStandby()
     }
     private fun exitRoute() {
         val exit = onExit
@@ -35,7 +49,7 @@ class KeyProbeService : AccessibilityService() {
         }
     }
     override fun onInterrupt() { exitRoute() }
-    override fun onDestroy() { connected = false; exitRoute(); consumed.clear(); super.onDestroy() }
+    override fun onDestroy() { if (::standby.isInitialized) standby.stop(); if (instance === this) instance = null; connected = false; exitRoute(); consumed.clear(); super.onDestroy() }
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_UP && consumed.remove(code)) return true

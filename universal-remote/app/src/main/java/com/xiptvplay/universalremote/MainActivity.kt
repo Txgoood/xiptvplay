@@ -65,6 +65,7 @@ class MainActivity : Activity() {
     private fun report(s: String) = runOnUiThread { status.text = s }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        KeyProbeService.suspendStandby()
         window.setFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN, android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -72,7 +73,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Favoriler ve Kumanda"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Arka Plan Kararlılığı"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -86,6 +87,15 @@ class MainActivity : Activity() {
         content.addView(host)
         discoverButton = Button(this).apply { text = "LG televizyonları otomatik bul"; setOnClickListener { discover() } }
         content.addView(discoverButton)
+        val standby = CheckBox(this).apply {
+            text = "TV Box açıldığında LG bağlantısını arka planda hazırla"
+            isChecked = preferences.getBoolean("standby_enabled", false)
+            setOnCheckedChangeListener { _, enabled ->
+                preferences.edit().putBoolean("standby_enabled", enabled).apply()
+                KeyProbeService.refreshStandby()
+            }
+        }
+        content.addView(standby)
         button("Bağlan / Eşleştir") { connect() }
         button("Bağlantıyı kes") { disconnect() }
         button("Erişilebilirlik ayarları (tuş testi)") {
@@ -402,6 +412,7 @@ class MainActivity : Activity() {
         }
     }
     private fun connect() {
+        KeyProbeService.suspendStandby()
         clearCatalog()
         stopAuto()
         routeKeys = false; physicalMode.isChecked = false; KeyProbeService.clearRoute()
@@ -412,6 +423,8 @@ class MainActivity : Activity() {
         openConnection(ip)
     }
     private fun disconnect() {
+        preferences.edit().putBoolean("standby_enabled", false).apply()
+        KeyProbeService.refreshStandby()
         clearCatalog()
         stopAuto()
         routeKeys = false; physicalMode.isChecked = false; KeyProbeService.clearRoute()
@@ -778,5 +791,5 @@ class MainActivity : Activity() {
     private fun key(name: String) {
         pointerPacket("type:button\nname:$name\n\n")
     }
-    override fun onDestroy() { KeyProbeService.clearRoute(); KeyProbeService.observer = null; stopped = true; handler.removeCallbacksAndMessages(null); generation++; paired = false; pointerReady = false; pointer?.cancel(); control?.cancel(); discoveryExecutor.shutdownNow(); client.dispatcher.executorService.shutdown(); super.onDestroy() }
+    override fun onDestroy() { KeyProbeService.clearRoute(); KeyProbeService.observer = null; stopped = true; handler.removeCallbacksAndMessages(null); generation++; paired = false; pointerReady = false; pointer?.cancel(); control?.cancel(); discoveryExecutor.shutdownNow(); client.dispatcher.executorService.shutdown(); KeyProbeService.resumeStandby(); super.onDestroy() }
 }
