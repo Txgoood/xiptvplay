@@ -53,6 +53,9 @@ class MainActivity : Activity() {
     private lateinit var discoverButton: Button
     private lateinit var versionLabel: TextView
     private lateinit var status: TextView
+    private lateinit var diagnosticLabel: TextView
+    private var lastKeyTest = "henüz algılanmadı"
+    private var lastDiagnosticStatus = "Bağlantı bekleniyor"
     private lateinit var host: EditText
     private lateinit var content: LinearLayout
     private lateinit var dashboard: LinearLayout
@@ -63,7 +66,9 @@ class MainActivity : Activity() {
     private var lastCard: Button? = null
     @Volatile private var paired = false
     private val preferences by lazy { getSharedPreferences("tv", MODE_PRIVATE) }
-    private fun report(s: String) = runOnUiThread { status.text = s }
+    private fun report(s: String) = runOnUiThread {
+        if (!isDestroyed && ::status.isInitialized) { status.text = s; lastDiagnosticStatus = s; refreshDiagnostics() }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         KeyProbeService.suspendStandby()
@@ -74,7 +79,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Otomatik Testler"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Bağlantı Tanılama"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -105,7 +110,7 @@ class MainActivity : Activity() {
         val testLabel = TextView(this).apply { text = "Tuş testi: bekleniyor"; textSize = 18f }
         content.addView(testLabel)
         KeyProbeService.observer = { event -> runOnUiThread {
-            if (!isDestroyed) testLabel.text = event
+            if (!isDestroyed) { testLabel.text = event; lastKeyTest = event; refreshDiagnostics() }
         } }
         physicalMode = ToggleButton(this).apply {
             textOn = "LG tuş modu AÇIK (Geri uzun bas: çık)"
@@ -166,6 +171,20 @@ class MainActivity : Activity() {
             }
         }
         content.addView(channelKeyOption)
+        createPage("Bağlantı tanılama")
+        diagnosticLabel = TextView(this).apply { textSize = 19f; setTextColor(0xFFF3F7FF.toInt()) }
+        content.addView(diagnosticLabel)
+        button("Durumu yenile") { refreshDiagnostics() }
+        button("LG aktif kaynak ve ses bilgisi iste") {
+            if (paired) {
+                request("com.webos.applicationManager/getForegroundAppInfo")
+                refreshAudio()
+            } else report("Önce LG TV ile eşleştirin.")
+        }
+        button("Erişilebilirlik ayarlarını aç") {
+            startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        button("LG tuş yönlendirmesini durdur") { stopAuto(); physicalMode.isChecked = false; KeyProbeService.clearRoute(); refreshDiagnostics() }
         createPage("Favoriler")
         favoritesPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(favoritesPanel)
@@ -328,6 +347,7 @@ class MainActivity : Activity() {
     private fun showPage(name: String) {
         val page = pages[name] ?: return
         currentPage = name
+        if (name == "Bağlantı tanılama") refreshDiagnostics()
         if (name == "Favoriler") renderFavorites()
         if (name == "LG TV ayarları" && paired) refreshAudio()
         if (name == "Magic Remote ve klavye") { stopAuto(); physicalMode.isChecked = false }
@@ -349,6 +369,7 @@ class MainActivity : Activity() {
             "LG TV ayarları" to { showPage("LG TV ayarları") },
             "Magic Remote ve klavye" to { showPage("Magic Remote ve klavye") },
             "Bağlantı ve ayarlar" to { showPage("Bağlantı ve ayarlar") },
+            "Bağlantı tanılama" to { showPage("Bağlantı tanılama") },
             "Google TV ana ekranı" to {
                 stopAuto(); physicalMode.isChecked = false
                 startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME))
@@ -561,6 +582,25 @@ class MainActivity : Activity() {
         autoArmed = false
         if (::autoMode.isInitialized) autoMode.isChecked = false
     }
+    private fun refreshDiagnostics() {
+        if (!::diagnosticLabel.isInitialized) return
+        val age = if (lastForegroundAt == 0L) -1L else (android.os.SystemClock.elapsedRealtime() - lastForegroundAt) / 1000
+        diagnosticLabel.text = listOf(
+            "Sürüm: ${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE}",
+            "Android API: ${android.os.Build.VERSION.SDK_INT}",
+            "LG eşleştirme: " + if (paired) "hazır" else "bağlı değil",
+            "Kumanda soketi: " + if (pointerReady) "hazır" else "bağlı değil",
+            "Erişilebilirlik: " + if (KeyProbeService.connected) "etkin" else "etkin değil",
+            "LG tuş modu: " + if (KeyProbeService.router != null) "etkin" else "kapalı",
+            "Otomatik mod: " + if (autoArmed) "etkin" else "kapalı",
+            "HDMI öğrenildi: " + if (boxApp.isNotBlank()) "evet" else "hayır",
+            "Aktif kaynak: ${foregroundApp.ifBlank { "bilinmiyor" }}",
+            "Kaynak bilgisi yaşı: " + if (age < 0) "bilinmiyor" else "$age sn",
+            "Yeniden bağlantı denemesi: $retryCount / $maxRetries",
+            "Son algılanan tuş: $lastKeyTest",
+            "Son durum: $lastDiagnosticStatus"
+        ).joinToString("\n")
+    }
     private fun updateForeground(app: String) {
         foregroundApp = app
         lastForegroundAt = android.os.SystemClock.elapsedRealtime()
@@ -595,6 +635,7 @@ class MainActivity : Activity() {
                 stopAuto()
                 physicalMode.isChecked = false
             }
+            if (currentPage == "Bağlantı tanılama") refreshDiagnostics()
             handler.postDelayed(this, 3000)
         }
     }
