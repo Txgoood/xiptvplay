@@ -16,6 +16,7 @@ class KeyProbeService : AccessibilityService() {
         @Volatile internal var router: ((String) -> Boolean)? = null
         @Volatile internal var onExit: ((String) -> Unit)? = null
         @Volatile internal var connected = false
+        @Volatile internal var onHdmiHome: (() -> Unit)? = null
         internal fun clearRoute() {
             router = null
             onExit = null
@@ -44,13 +45,18 @@ class KeyProbeService : AccessibilityService() {
         // Android's background launcher is not evidence of an LG source change.
         // Explicit HOME, long BACK and fresh LG source checks govern routing.
     }
-    override fun onInterrupt() { exitRoute("Erişilebilirlik kesintisi") }
-    override fun onDestroy() { if (::standby.isInitialized) standby.dispose(); if (instance === this) instance = null; connected = false; exitRoute("Erişilebilirlik servisi kapandı"); consumed.clear(); super.onDestroy() }
+    override fun onInterrupt() { onHdmiHome = null; exitRoute("Erişilebilirlik kesintisi") }
+    override fun onDestroy() { onHdmiHome = null; if (::standby.isInitialized) standby.dispose(); if (instance === this) instance = null; connected = false; exitRoute("Erişilebilirlik servisi kapandı"); consumed.clear(); super.onDestroy() }
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_UP && consumed.remove(code)) return true
         if (code == KeyEvent.KEYCODE_HOME || code == KeyEvent.KEYCODE_POWER) {
-            if (event.action == KeyEvent.ACTION_DOWN) exitRoute(if (code == KeyEvent.KEYCODE_HOME) "HOME" else "POWER")
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                val hdmiHome = if (code == KeyEvent.KEYCODE_HOME && router == null) onHdmiHome else null
+                onHdmiHome = null
+                exitRoute(if (code == KeyEvent.KEYCODE_HOME) "HOME" else "POWER")
+                hdmiHome?.invoke()
+            }
             return false
         }
         val name = RemoteKeyMap.name(code) ?: return false

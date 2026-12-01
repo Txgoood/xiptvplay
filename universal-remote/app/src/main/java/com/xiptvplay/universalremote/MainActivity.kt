@@ -40,6 +40,65 @@ class MainActivity : Activity() {
     private var livePendingUntil = 0L
     private lateinit var appList: LinearLayout
     private lateinit var inputList: LinearLayout
+    private var inputEntries = linkedMapOf<String, String>()
+    private var hdmiTarget: String? = null
+    private var hdmiDeadline = 0L
+    private var hdmiReturnReady = false
+    private fun clearHdmiReturn() {
+        hdmiTarget = null; hdmiDeadline = 0L; hdmiReturnReady = false
+        KeyProbeService.onHdmiHome = null
+    }
+    private fun inputTitle(id: String, fallback: String): String =
+        preferences.getString("input_label_${activeIp}_$id", null)?.takeIf { it.isNotBlank() } ?: fallback
+    private fun renderInputs() {
+        if (!::inputList.isInitialized) return
+        inputList.removeAllViews()
+        inputList.addView(TextView(this).apply {
+            text = if (inputEntries.isEmpty()) "TV giriş listesi bekleniyor. LG izin vermezse HDMI kısayollarını kullanabilirsiniz." else "LG tarafından bildirilen girişler: ${inputEntries.size}"
+        })
+        for ((id, title) in inputEntries) {
+            inputList.addView(Button(this).apply {
+                text = inputTitle(id, title); cardStyle(this)
+                setOnClickListener { inputActions("input", id, title) }
+            })
+        }
+    }
+    private fun inputActions(kind: String, id: String, fallback: String) {
+        if (!paired) { report("Önce LG bağlantısını kurun."); return }
+        val token = generation
+        val title = inputTitle(id, fallback)
+        val exists = isFavorite(kind,id)
+        android.app.AlertDialog.Builder(this).setTitle(title)
+            .setItems(arrayOf("Girişe geç", if (exists) "Favoriden çıkar" else "Favoriye ekle", "Özel isim ver")) { _, index ->
+                if (token == generation && paired) when (index) {
+                    0 -> openFavorite(kind,id)
+                    1 -> toggleFavorite(kind,id,title)
+                    2 -> {
+                        val field = EditText(this).apply { setSingleLine(); setText(title) }
+                        android.app.AlertDialog.Builder(this).setTitle("HDMI giriş adı").setView(field)
+                            .setPositiveButton("Kaydet") { _, _ ->
+                                if (token == generation && paired) {
+                                    val name = field.text.toString().trim().take(40)
+                                    if (name.isBlank()) preferences.edit().remove("input_label_${activeIp}_$id").apply()
+                                    else preferences.edit().putString("input_label_${activeIp}_$id",name).apply()
+                                    renderInputs(); renderFavorites()
+                                }
+                            }.setNegativeButton("İptal",null).show()
+                    }
+                }
+            }.setNegativeButton("İptal",null).show()
+    }
+    private fun openHdmi(kind: String, id: String) {
+        if (!paired) { report("Önce LG bağlantısını kurun."); return }
+        val target = if (kind == "hdmi") id.takeIf { HdmiRouteSafety.validHdmi(it) } else HdmiRouteSafety.appForInput(id)
+        if (kind == "hdmi" && target == null) return
+        if (kind == "hdmi") launchTarget("system.launcher/launch", JSONObject().put("id",id))
+        else launchTarget("tv/switchInput", JSONObject().put("inputId",id))
+        if (target != null && target != boxApp && HdmiRouteSafety.validHdmi(boxApp) && KeyProbeService.connected) {
+            hdmiTarget = target
+            hdmiDeadline = android.os.SystemClock.elapsedRealtime() + 12000L
+        }
+    }
     private var pendingLaunch: String? = null
     private var launchDeadline = 0L
     private var pendingRequestId: String? = null
@@ -103,7 +162,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – LG Ayar Kumandası"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Akıllı HDMI Yönetimi"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -342,8 +401,17 @@ class MainActivity : Activity() {
         content.addView(channelList)
         createPage("TV girişleri")
         button("Girişleri yenile") { request("tv/getExternalInputList") }
+        button("TV Box HDMI girişine dön") { returnToBox() }
+        button("HDMI kısayolu seç / isim ver") {
+            val ports = (1..4).map { "com.webos.app.hdmi$it" }
+            val labels = ports.mapIndexed { i, id -> inputTitle(id, "HDMI ${i+1}") + if (id == boxApp) " (TV Box)" else "" }
+            android.app.AlertDialog.Builder(this).setTitle("HDMI kısayolları (TV modeline bağlı)")
+                .setItems(labels.toTypedArray()) { _, i -> inputActions("hdmi",ports[i],"HDMI ${i+1}") }
+                .setNegativeButton("İptal",null).show()
+        }
         inputList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(inputList)
+        renderInputs()
         createPage("LG uygulamaları")
         button("LG uygulamalarını yenile") { loadApps() }
         appList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -388,6 +456,7 @@ class MainActivity : Activity() {
         currentPage = name
         if (name == "Bağlantı tanılama") refreshDiagnostics()
         if (name == "Favoriler") renderFavorites()
+        if (name == "TV girişleri") renderInputs()
         if (name == "LG TV ayarları" && paired) refreshAudio()
         if (name == "Magic Remote ve klavye") { stopAuto(); physicalMode.isChecked = false }
         dashboardScroll.visibility = android.view.View.GONE
@@ -437,6 +506,7 @@ class MainActivity : Activity() {
         stopAuto()
     }
     private fun openLgHome() {
+        clearHdmiReturn()
         armForExplicitLaunch()
         physicalMode.isChecked = false
         homeTransitionUntil = 0L
@@ -704,6 +774,7 @@ class MainActivity : Activity() {
             "Otomatik tercih: " + if (autoPreference()) "kayıtlı" else "kapalı",
             "Otomatik mod: " + if (autoArmed) "etkin" else "kapalı",
             "HDMI öğrenildi: " + if (boxApp.isNotBlank()) "evet" else "hayır",
+            "HDMI HOME dönüşü: " + if (hdmiReturnReady) "hazır" else "kapalı",
             "Aktif kaynak: ${foregroundApp.ifBlank { "bilinmiyor" }}",
             "Kaynak bilgisi yaşı: " + if (age < 0) "bilinmiyor" else "$age sn",
             "Yeniden bağlantı: " + if (retryCount > maxRetries) "seyrek otomatik deneme" else "$retryCount / $maxRetries",
@@ -738,6 +809,22 @@ class MainActivity : Activity() {
         foregroundApp = app
         lastForegroundAt = android.os.SystemClock.elapsedRealtime()
         sourceLabel.text = "LG aktif kaynak: $app"
+        val now = android.os.SystemClock.elapsedRealtime()
+        val target = hdmiTarget
+        if (target != null) {
+            if (HdmiRouteSafety.canReturn(app,target,boxApp,now,lastForegroundAt) && (hdmiReturnReady || now <= hdmiDeadline)) {
+                hdmiReturnReady = true
+                KeyProbeService.onHdmiHome = {
+                    if (hdmiReturnReady && paired && HdmiRouteSafety.canReturn(foregroundApp,target,boxApp,android.os.SystemClock.elapsedRealtime(),lastForegroundAt)) {
+                        clearHdmiReturn(); returnToBox()
+                    }
+                }
+                if (pendingRequestId != null) {
+                    pendingRequestId = null; pendingLaunch = null
+                    report("HDMI girişi doğrulandı. HOME ile TV Box'a dönün.")
+                }
+            } else if (hdmiReturnReady || now > hdmiDeadline) clearHdmiReturn()
+        }
         if (settingsRouteUntil > 0 && !settingsRouteValid()) {
             lastRouteExit = "LG ayar oturumu kaynağı değişti"
             stopAuto(); physicalMode.isChecked = false
@@ -776,6 +863,9 @@ class MainActivity : Activity() {
                 pendingLaunch = null; pendingRequestId = null; physicalMode.isChecked = false
                 report("LG geçiş komutu zaman aşımına uğradı. Tekrar deneyin.")
             }
+            if (hdmiTarget != null && (!KeyProbeService.connected || !paired ||
+                (hdmiReturnReady && !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(),lastForegroundAt)) ||
+                (!hdmiReturnReady && android.os.SystemClock.elapsedRealtime() > hdmiDeadline))) clearHdmiReturn()
             if (settingsRouteUntil > 0 && (!settingsRouteValid() || !KeyProbeService.connected || !paired || !pointerReady)) {
                 lastRouteExit = "LG ayar oturumu sona erdi"
                 stopAuto(); physicalMode.isChecked = false
@@ -803,7 +893,7 @@ class MainActivity : Activity() {
         foregroundApp = ""; lastForegroundAt = 0L
         sourceRequestId = null; sourceRequestedAt = 0L
         if (::appList.isInitialized) appList.removeAllViews()
-        if (::inputList.isInitialized) inputList.removeAllViews()
+        inputEntries.clear(); clearHdmiReturn(); renderInputs()
         pendingLaunch = null; pendingRequestId = null
         appListRequestId = null; fallbackListRequestId = null
     }
@@ -859,6 +949,7 @@ class MainActivity : Activity() {
         request(uri, payload, "audio-command-" + java.util.UUID.randomUUID())
     }
     private fun openTvSettings() {
+        clearHdmiReturn()
         if (!paired || !pointerReady) { report("Önce LG kumanda bağlantısını kurun."); return }
         // Quick settings may be an overlay and keep the HDMI source unchanged.
         // Explicit consent, fresh source and a short lease are required before routing.
@@ -955,6 +1046,7 @@ class MainActivity : Activity() {
                 request("com.webos.applicationManager/listApps", id = fallbackListRequestId!!)
             }
             pendingRequestId -> {
+                clearHdmiReturn()
                 pendingLaunch = null; pendingRequestId = null
                 physicalMode.isChecked = false
                 report("LG açılış hatası: $error")
@@ -974,7 +1066,8 @@ class MainActivity : Activity() {
             val title = item.optString(if (isInput) "label" else "title", id).ifBlank { id }
             entries[id] = title
         }
-        panel.addView(TextView(this).apply { text = if (isInput) "TV girişleri: ${entries.size}" else "LG uygulamaları: ${entries.size}" })
+        if (isInput) { inputEntries = entries; renderInputs(); return }
+        panel.addView(TextView(this).apply { text = "LG uygulamaları: ${entries.size}" })
         for ((id, title) in entries.entries.sortedBy { it.value.lowercase(java.util.Locale.ROOT) }) {
             panel.addView(Button(this).apply {
                 text = title
@@ -1016,7 +1109,7 @@ class MainActivity : Activity() {
     private fun openFavorite(kind: String, id: String) {
         if (!paired) { report("Önce LG TV ile eşleştirin."); return }
         when (kind) {
-            "input" -> launchTarget("tv/switchInput", JSONObject().put("inputId", id))
+            "input", "hdmi" -> openHdmi(kind,id)
             "app" -> launchTarget("system.launcher/launch", JSONObject().put("id", id))
             "channel" -> changeChannel("tv/openChannel", JSONObject().put("channelId", id))
         }
@@ -1050,7 +1143,7 @@ class MainActivity : Activity() {
             val ip = activeIp
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             row.addView(Button(this).apply {
-                text = title; cardStyle(this)
+                text = if (kind == "input" || kind == "hdmi") inputTitle(id,title) else title; cardStyle(this)
                 setOnClickListener { if (token == generation && ip == activeIp) openFavorite(kind,id) }
             }, LinearLayout.LayoutParams(0,-2,1f))
             row.addView(Button(this).apply {
@@ -1062,6 +1155,7 @@ class MainActivity : Activity() {
     }
     private fun launchTarget(uri: String, payload: JSONObject) {
         if (!paired) { report("Önce LG TV ile eşleştirin."); return }
+        clearHdmiReturn()
         armForExplicitLaunch()
         physicalMode.isChecked = false
         homeTransitionUntil = 0L
@@ -1098,6 +1192,7 @@ class MainActivity : Activity() {
         pointerPacket("type:button\nname:$name\n\n")
     }
     override fun onDestroy() {
+        clearHdmiReturn()
         val handoff = if (!isChangingConfigurations && autoArmed && routeKeys && KeyProbeService.router != null &&
             paired && pointerReady && preferences.getBoolean("standby_enabled", false) &&
             BackgroundRouteSafety.valid(foregroundApp, boxApp, android.os.SystemClock.elapsedRealtime(), lastForegroundAt))
