@@ -47,6 +47,17 @@ class MainActivity : Activity() {
     private var fallbackListRequestId: String? = null
     private var boxApp = ""
     private var autoArmed = false
+    private var autoPreferenceSync = false
+    private fun autoPreference() = activeIp.isNotBlank() && preferences.getBoolean("auto_route_$activeIp", false)
+    private fun syncAutoPreference() {
+        if (!::autoMode.isInitialized) return
+        autoPreferenceSync = true
+        autoMode.isChecked = autoPreference()
+        autoPreferenceSync = false
+    }
+    private fun armForExplicitLaunch() {
+        autoArmed = autoPreference() && paired && pointerReady && KeyProbeService.connected && boxApp.isNotBlank() && RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)
+    }
     private val requestUris = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val deniedUris = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     private var lastRouteExit = "yok"
@@ -87,7 +98,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – LG Kumanda Sürekliliği"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Kalıcı Otomatik Kumanda"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -165,14 +176,17 @@ class MainActivity : Activity() {
             }
         }
         autoMode = CheckBox(this).apply {
-            text = "Otomatik LG modu (bu oturum)"
+            text = "Otomatik LG modu (tercihi hatırla)"
             setOnCheckedChangeListener { _, enabled ->
-                autoArmed = enabled && paired && pointerReady && KeyProbeService.connected && boxApp.isNotBlank()
-                if (enabled && !autoArmed) {
-                    isChecked = false
-                    report("Önce bağlantı, erişilebilirlik ve TV Box HDMI öğrenme gerekli.")
-                } else if (!enabled) {
-                    physicalMode.isChecked = false
+                if (!autoPreferenceSync) {
+                    if (enabled && (!paired || !pointerReady || !KeyProbeService.connected || boxApp.isBlank())) {
+                        syncAutoPreference()
+                        report("Önce bağlantı, erişilebilirlik ve TV Box HDMI öğrenme gerekli.")
+                    } else {
+                        if (activeIp.isNotBlank()) preferences.edit().putBoolean("auto_route_$activeIp", enabled).apply()
+                        if (!enabled) { stopAuto(); physicalMode.isChecked = false }
+                        refreshDiagnostics()
+                    }
                 }
             }
         }
@@ -202,7 +216,7 @@ class MainActivity : Activity() {
         button("Erişilebilirlik ayarlarını aç") {
             startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        button("LG tuş yönlendirmesini durdur") { stopAuto(); physicalMode.isChecked = false; KeyProbeService.clearRoute(); refreshDiagnostics() }
+        button("LG tuş yönlendirmesini durdur") { if (activeIp.isNotBlank()) preferences.edit().putBoolean("auto_route_$activeIp", false).apply(); stopAuto(); physicalMode.isChecked = false; KeyProbeService.clearRoute(); refreshDiagnostics() }
         createPage("Favoriler")
         favoritesPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(favoritesPanel)
@@ -413,8 +427,10 @@ class MainActivity : Activity() {
             return
         }
         launchTarget("system.launcher/launch", JSONObject().put("id", boxApp))
+        stopAuto()
     }
     private fun openLgHome() {
+        armForExplicitLaunch()
         physicalMode.isChecked = false
         homeTransitionUntil = 0L
         if (pointerPacket("type:button\nname:HOME\n\n") && autoArmed) {
@@ -480,6 +496,7 @@ class MainActivity : Activity() {
         openConnection(ip)
     }
     private fun disconnect() {
+        if (activeIp.isNotBlank()) preferences.edit().putBoolean("auto_route_$activeIp", false).apply()
         preferences.edit().putBoolean("standby_enabled", false).apply()
         KeyProbeService.refreshStandby()
         clearCatalog()
@@ -522,6 +539,7 @@ class MainActivity : Activity() {
         clearCatalog()
         activeIp = ip
         boxApp = preferences.getString("box_app_$ip", "") ?: ""
+        syncAutoPreference()
         foregroundApp = ""
         lastForegroundAt = 0L
         val token = ++generation
@@ -621,7 +639,7 @@ class MainActivity : Activity() {
     private fun stopAuto() {
         autoArmed = false
         homeTransitionUntil = 0L
-        if (::autoMode.isInitialized) autoMode.isChecked = false
+        syncAutoPreference()
     }
     private fun guideAutoSetup() {
         if (!KeyProbeService.connected) {
@@ -670,6 +688,7 @@ class MainActivity : Activity() {
             "Kumanda soketi: " + if (pointerReady) "hazır" else "bağlı değil",
             "Erişilebilirlik: " + if (KeyProbeService.connected) "etkin" else "etkin değil",
             "LG tuş modu: " + if (KeyProbeService.router != null) "etkin" else "kapalı",
+            "Otomatik tercih: " + if (autoPreference()) "kayıtlı" else "kapalı",
             "Otomatik mod: " + if (autoArmed) "etkin" else "kapalı",
             "HDMI öğrenildi: " + if (boxApp.isNotBlank()) "evet" else "hayır",
             "Aktif kaynak: ${foregroundApp.ifBlank { "bilinmiyor" }}",
@@ -819,7 +838,7 @@ class MainActivity : Activity() {
     }
     private fun openTvSettings() {
         if (!paired || !pointerReady) { report("Önce LG kumanda bağlantısını kurun."); return }
-        if (autoArmed && KeyProbeService.connected) physicalMode.isChecked = true
+        // Settings may open over HDMI; do not seize keys without a confirmed LG source.
         key("MENU")
     }
     private var lastChannelReadAt = -30000L
@@ -995,6 +1014,7 @@ class MainActivity : Activity() {
     }
     private fun launchTarget(uri: String, payload: JSONObject) {
         if (!paired) { report("Önce LG TV ile eşleştirin."); return }
+        armForExplicitLaunch()
         physicalMode.isChecked = false
         homeTransitionUntil = 0L
         sourceRequestId = null
