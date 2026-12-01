@@ -28,6 +28,8 @@ class MainActivity : Activity() {
     private lateinit var physicalMode: ToggleButton
     private var routeKeys = false
     private var foregroundApp = ""
+    private var sourceRequestId: String? = null
+    private var sourceRequestedAt = 0L
     private lateinit var audioLabel: TextView
     private var tvVolume: Int? = null
     private var tvMuted: Boolean? = null
@@ -79,7 +81,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Bağlantı Tanılama"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – webOS Protokol Kararlılığı"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -104,6 +106,7 @@ class MainActivity : Activity() {
         content.addView(standby)
         button("Bağlan / Eşleştir") { connect() }
         button("Bağlantıyı kes") { disconnect() }
+        button("LG eşleştirmesini yenile") { resetPairing() }
         button("Erişilebilirlik ayarları (tuş testi)") {
             startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
@@ -177,7 +180,7 @@ class MainActivity : Activity() {
         button("Durumu yenile") { refreshDiagnostics() }
         button("LG aktif kaynak ve ses bilgisi iste") {
             if (paired) {
-                request("com.webos.applicationManager/getForegroundAppInfo")
+                pollForeground()
                 refreshAudio()
             } else report("Önce LG TV ile eşleştirin.")
         }
@@ -436,11 +439,12 @@ class MainActivity : Activity() {
         }
     }
     private fun connect() {
+        val ip = host.text.toString().trim()
+        if (!validLocalIp(ip)) { report("Geçerli özel yerel IPv4 adresi girin."); return }
         KeyProbeService.suspendStandby()
         clearCatalog()
         stopAuto()
         routeKeys = false; physicalMode.isChecked = false; KeyProbeService.clearRoute()
-        val ip = host.text.toString().trim()
         cancelConnectionTimeout()
         retryTask?.let { handler.removeCallbacks(it) }; retryTask = null
         retryCount = 0
@@ -478,10 +482,13 @@ class MainActivity : Activity() {
         val task = Runnable { retryTask = null; if (!stopped && !isDestroyed) openConnection(ip) }
         retryTask = task; handler.postDelayed(task, seconds * 1000L)
     }
-    private fun openConnection(ip: String) {
+    private fun validLocalIp(ip: String): Boolean {
         val parts = ip.split(".").map { it.toIntOrNull() ?: -1 }
-        if (parts.size != 4 || parts.any { it !in 0..255 } ||
-            !(parts[0] == 10 || parts[0] == 192 && parts[1] == 168 || parts[0] == 172 && parts[1] in 16..31)) {
+        return parts.size == 4 && parts.all { it in 0..255 } &&
+            (parts[0] == 10 || parts[0] == 192 && parts[1] == 168 || parts[0] == 172 && parts[1] in 16..31)
+    }
+    private fun openConnection(ip: String) {
+        if (!validLocalIp(ip)) {
             report("Özel yerel IPv4 adresi girin."); return
         }
         clearCatalog()
@@ -509,14 +516,14 @@ class MainActivity : Activity() {
                     val msg = JSONObject(text)
                     val payload = msg.optJSONObject("payload") ?: JSONObject()
                     if (msg.optString("type") == "registered") {
+                        if (paired) return
                         paired = true
                         val saved = payload.optString("client-key")
                         preferences.edit().putString("host",ip).apply { if(saved.isNotBlank()) putString("key_$ip",saved) }.apply()
                         report("LG eşleştirildi; kumanda bağlantısı kuruluyor.")
                         runOnUiThread { if (token == generation) scheduleConnectionTimeout(token, 15000L) }
                         request("com.webos.service.networkinput/getPointerInputSocket")
-                        request("com.webos.applicationManager/getForegroundAppInfo")
-                        runOnUiThread { if (token == generation) { loadApps(); request("tv/getExternalInputList") } }
+                        runOnUiThread { if (token == generation) { pollForeground(); loadApps(); request("tv/getExternalInputList") } }
                     } else if (msg.optString("type") == "error" || (payload.has("returnValue") && !payload.optBoolean("returnValue"))) {
                         val id = msg.optString("id")
                         runOnUiThread { if (token == generation) handleRequestError(id, msg.optString("error", payload.optString("errorText", "Komut desteklenmiyor"))) }
@@ -533,7 +540,12 @@ class MainActivity : Activity() {
                         runOnUiThread { if (token == generation) channelLabel.text = "Aktif kanal: " + listOf(number, name).filter { it.isNotBlank() }.joinToString(" – ").ifBlank { "bilinmiyor" } }
                     } else if (payload.has("appId") && msg.optString("id").startsWith("source-")) {
                         val app = payload.optString("appId")
-                        runOnUiThread { if (token == generation && app.isNotBlank()) updateForeground(app) }
+                        runOnUiThread {
+                            if (token == generation && msg.optString("id") == sourceRequestId) {
+                                sourceRequestId = null
+                                if (app.isNotBlank()) updateForeground(app)
+                            }
+                        }
                     } else if (payload.has("socketPath")) {
                         val url = payload.getString("socketPath")
                         val parsed = url.toHttpUrlOrNullCompat()
@@ -601,6 +613,26 @@ class MainActivity : Activity() {
             "Son durum: $lastDiagnosticStatus"
         ).joinToString("\n")
     }
+    private fun pollForeground() {
+        if (!paired) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (sourceRequestId != null && now - sourceRequestedAt < 6000L) return
+        val id = "source-" + java.util.UUID.randomUUID()
+        sourceRequestId = id
+        sourceRequestedAt = now
+        request("com.webos.applicationManager/getForegroundAppInfo", id = id)
+    }
+    private fun resetPairing() {
+        val ip = host.text.toString().trim()
+        if (!validLocalIp(ip)) { report("Geçerli özel yerel IPv4 adresi girin."); return }
+        android.app.AlertDialog.Builder(this).setTitle("LG eşleştirmesi yenilensin mi?")
+            .setMessage("Yalnızca seçili televizyonun kayıtlı eşleştirme anahtarı silinir. Favoriler ve diğer ayarlar korunur.")
+            .setPositiveButton("Yenile") { _, _ ->
+                preferences.edit().remove("key_$ip").apply()
+                host.setText(ip)
+                connect()
+            }.setNegativeButton("İptal", null).show()
+    }
     private fun updateForeground(app: String) {
         foregroundApp = app
         lastForegroundAt = android.os.SystemClock.elapsedRealtime()
@@ -623,7 +655,7 @@ class MainActivity : Activity() {
     private val sourcePoll = object : Runnable {
         override fun run() {
             if (paired) {
-                request("com.webos.applicationManager/getForegroundAppInfo")
+                pollForeground()
                 if (foregroundApp == "com.webos.app.livetv") refreshChannel()
             }
             if (livePendingUntil > 0 && android.os.SystemClock.elapsedRealtime() > livePendingUntil) livePendingUntil = 0L
@@ -647,6 +679,7 @@ class MainActivity : Activity() {
         livePendingUntil = 0L
         if (::sourceLabel.isInitialized) sourceLabel.text = "LG aktif kaynak: bilinmiyor"
         foregroundApp = ""; lastForegroundAt = 0L
+        sourceRequestId = null; sourceRequestedAt = 0L
         if (::appList.isInitialized) appList.removeAllViews()
         if (::inputList.isInitialized) inputList.removeAllViews()
         pendingLaunch = null; pendingRequestId = null
@@ -749,6 +782,15 @@ class MainActivity : Activity() {
         request("com.webos.applicationManager/listLaunchPoints", id = appListRequestId!!)
     }
     private fun handleRequestError(id: String, error: String) {
+        if (id == "register") {
+            disconnect()
+            report("LG eşleştirme reddedildi. Bağlantı ayarlarından LG eşleştirmesini yenileyin.")
+            return
+        }
+        if (id.startsWith("source-")) {
+            if (id == sourceRequestId) sourceRequestId = null
+            return
+        }
         when (id) {
             appListRequestId -> {
                 appListRequestId = null
