@@ -63,6 +63,11 @@ class MainActivity : Activity() {
     private var lastRouteExit = "yok"
     private var lastCommandError = "yok"
     private var homeTransitionUntil = 0L
+    private var settingsRouteUntil = 0L
+    private var settingsRouteSource = ""
+    private fun settingsRouteValid(now: Long = android.os.SystemClock.elapsedRealtime()): Boolean =
+        SettingsRouteSafety.valid(now, settingsRouteUntil, lastForegroundAt, foregroundApp, settingsRouteSource)
+    private fun clearSettingsRoute() { settingsRouteUntil = 0L; settingsRouteSource = "" }
     private lateinit var setupLabel: TextView
     private var lastForegroundAt = 0L
     private lateinit var sourceLabel: TextView
@@ -98,7 +103,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Otomatik Başlangıç Hazırlığı"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – LG Ayar Kumandası"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -144,12 +149,13 @@ class MainActivity : Activity() {
                     report("Önce LG bağlantısını kurun ve erişilebilirlik servisini açın.")
                 } else if (routeKeys) {
                     KeyProbeService.router = { name ->
-                        val mapped = if (channelKeys && foregroundApp == "com.webos.app.livetv") when (name) {
+                        val mapped = if (settingsRouteUntil == 0L && channelKeys && foregroundApp == "com.webos.app.livetv") when (name) {
                             "UP" -> "CHANNELUP"
                             "DOWN" -> "CHANNELDOWN"
                             else -> name
                         } else name
-                        if (autoArmed && !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)) false
+                        if (settingsRouteUntil > 0 && !settingsRouteValid()) false
+                        else if (autoArmed && !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)) false
                         else pointerPacket("type:button\nname:$mapped\n\n")
                     }
                     KeyProbeService.onExit = { reason -> runOnUiThread {
@@ -159,6 +165,7 @@ class MainActivity : Activity() {
                         else report("Google TV tuş modu geri yüklendi: $reason")
                     } }
                 } else {
+                    clearSettingsRoute()
                     KeyProbeService.clearRoute()
                 }
             }
@@ -639,6 +646,7 @@ class MainActivity : Activity() {
     private fun stopAuto() {
         autoArmed = false
         homeTransitionUntil = 0L
+        clearSettingsRoute()
         syncAutoPreference()
     }
     private fun guideAutoSetup() {
@@ -692,6 +700,7 @@ class MainActivity : Activity() {
             "Arka plan bağlantısı: " + KeyProbeService.standbyStatus(),
             "Erişilebilirlik: " + if (KeyProbeService.connected) "etkin" else "etkin değil",
             "LG tuş modu: " + if (KeyProbeService.router != null) "etkin" else "kapalı",
+            "Hızlı ayar kumandası: " + if (settingsRouteValid()) "geçici etkin" else "kapalı",
             "Otomatik tercih: " + if (autoPreference()) "kayıtlı" else "kapalı",
             "Otomatik mod: " + if (autoArmed) "etkin" else "kapalı",
             "HDMI öğrenildi: " + if (boxApp.isNotBlank()) "evet" else "hayır",
@@ -729,7 +738,11 @@ class MainActivity : Activity() {
         foregroundApp = app
         lastForegroundAt = android.os.SystemClock.elapsedRealtime()
         sourceLabel.text = "LG aktif kaynak: $app"
-        if (app == boxApp && boxApp.isNotBlank()) {
+        if (settingsRouteUntil > 0 && !settingsRouteValid()) {
+            lastRouteExit = "LG ayar oturumu kaynağı değişti"
+            stopAuto(); physicalMode.isChecked = false
+        }
+        if (app == boxApp && boxApp.isNotBlank() && !settingsRouteValid()) {
             if (physicalMode.isChecked) lastRouteExit = "TV Box HDMI kaynağına dönüş"
             physicalMode.isChecked = false
         }
@@ -762,6 +775,11 @@ class MainActivity : Activity() {
             if (pendingRequestId != null && android.os.SystemClock.elapsedRealtime() > launchDeadline) {
                 pendingLaunch = null; pendingRequestId = null; physicalMode.isChecked = false
                 report("LG geçiş komutu zaman aşımına uğradı. Tekrar deneyin.")
+            }
+            if (settingsRouteUntil > 0 && (!settingsRouteValid() || !KeyProbeService.connected || !paired || !pointerReady)) {
+                lastRouteExit = "LG ayar oturumu sona erdi"
+                stopAuto(); physicalMode.isChecked = false
+                report("LG ayar kumandası kapandı.")
             }
             if (autoArmed && !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)) {
                 lastRouteExit = "LG kaynak bilgisi zaman aşımı"
@@ -842,8 +860,33 @@ class MainActivity : Activity() {
     }
     private fun openTvSettings() {
         if (!paired || !pointerReady) { report("Önce LG kumanda bağlantısını kurun."); return }
-        // Settings may open over HDMI; do not seize keys without a confirmed LG source.
-        key("MENU")
+        // Quick settings may be an overlay and keep the HDMI source unchanged.
+        // Explicit consent, fresh source and a short lease are required before routing.
+        if (!KeyProbeService.connected || !BackgroundRouteSafety.validBox(boxApp) ||
+            !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt) || foregroundApp.isBlank()) {
+            key("MENU")
+            report("LG ayar komutu gönderildi. Kumanda devri için erişilebilirlik ve güncel HDMI kaydı gerekli.")
+            return
+        }
+        val token = generation
+        android.app.AlertDialog.Builder(this).setTitle("LG hızlı ayar kumandası")
+            .setMessage("LG menüsü açılınca yön tuşları ve OK, 2 dakika boyunca LG'ye gider. Menü açılmazsa veya kapanırsa HOME ya da uzun Geri ile Google TV kontrolüne dönün.")
+            .setPositiveButton("Aç ve kontrol et") { _, _ ->
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (token != generation || !paired || !pointerReady || !KeyProbeService.connected ||
+                    !RouteSafety.freshSource(now, lastForegroundAt) || foregroundApp.isBlank()) {
+                    report("LG bağlantısı veya kaynak bilgisi değişti. Tekrar deneyin.")
+                    return@setPositiveButton
+                }
+                stopAuto()
+                physicalMode.isChecked = false
+                if (pointerPacket("type:button\nname:MENU\n\n")) {
+                    settingsRouteSource = foregroundApp
+                    settingsRouteUntil = now + SettingsRouteSafety.LEASE_MS
+                    physicalMode.isChecked = true
+                    report("LG hızlı ayar kumandası etkin (2 dakika).")
+                }
+            }.setNegativeButton("İptal", null).show()
     }
     private var lastChannelReadAt = -30000L
     private fun refreshChannel() {
