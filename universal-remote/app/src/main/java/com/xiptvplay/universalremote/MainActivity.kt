@@ -74,7 +74,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Kararlılık Denetimi"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Ağdan TV Açma"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -207,12 +207,14 @@ class MainActivity : Activity() {
         button("LG hızlı ayarlar") { openTvSettings() }
         content.addView(TextView(this).apply { text = "Görüntü ve ses profillerini LG'nin kendi ayar menüsünden düzenleyin. Menü desteği TV modeline bağlıdır."; textSize = 17f })
         button("LG ayarlar uygulamasını aç") { launchTarget("system.launcher/launch", JSONObject().put("id", "com.webos.app.settings")) }
+        button("Wake-on-LAN ayarları") { configureWake() }
+        button("LG TV'yi ağdan aç (deneysel)") { wakeTv() }
         button("LG TV'yi kapat") {
             if (!paired) report("Önce LG TV ile eşleştirin.")
             else {
                 val token = generation
                 android.app.AlertDialog.Builder(this).setTitle("LG televizyon kapatılsın mı?")
-                    .setMessage("Bu işlem televizyonu kapatır. Yeniden açma bu sürümde desteklenmez.")
+                    .setMessage("Bu işlem televizyonu kapatır. Ağdan yeniden açma yalnızca uyumlu televizyonlarda çalışabilir.")
                     .setPositiveButton("Kapat") { _, _ -> if (paired && token == generation) request("system/turnOff", id = "power-" + java.util.UUID.randomUUID()) }
                     .setNegativeButton("İptal", null).show()
             }
@@ -608,6 +610,39 @@ class MainActivity : Activity() {
         if (::inputList.isInitialized) inputList.removeAllViews()
         pendingLaunch = null; pendingRequestId = null
         appListRequestId = null; fallbackListRequestId = null
+    }
+    private fun configureWake() {
+        val ip = activeIp.ifBlank { preferences.getString("host", "") ?: "" }
+        if (ip.isBlank()) { report("Önce LG televizyonu eşleştirin."); return }
+        val field = EditText(this).apply {
+            hint = "AA:BB:CC:DD:EE:FF"
+            setSingleLine()
+            setText(preferences.getString("wol_mac_$ip", ""))
+        }
+        android.app.AlertDialog.Builder(this).setTitle("LG TV MAC adresi")
+            .setMessage("LG'nin ağ ayarlarından kullanılan Ethernet veya Wi-Fi bağlantısının MAC adresini girin. TV kapalıyken ağdan açılmayı desteklemelidir.")
+            .setView(field)
+            .setPositiveButton("Kaydet") { _, _ ->
+                val mac = WakePacket.normalize(field.text.toString())
+                if (mac == null) report("Geçerli bir MAC adresi girin.")
+                else {
+                    preferences.edit().putString("wol_mac_$ip", mac).apply()
+                    report("Wake-on-LAN adresi kaydedildi.")
+                }
+            }.setNegativeButton("İptal", null).show()
+    }
+    private fun wakeTv() {
+        val ip = activeIp.ifBlank { preferences.getString("host", "") ?: "" }
+        val mac = WakePacket.normalize(preferences.getString("wol_mac_$ip", "") ?: "")
+        if (mac == null) { configureWake(); return }
+        if (paired) { report("LG zaten bağlı."); return }
+        discoveryExecutor.execute {
+            val result = runCatching { WakePacket.send(mac) }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                report(if (result.isSuccess) "Açma paketi gönderildi. TV'nin açıldığını kontrol edin ve Bağlan'a basın." else "Açma paketi gönderilemedi: " + (result.exceptionOrNull()?.message ?: "ağ hatası"))
+            }
+        }
     }
     private fun refreshAudio() {
         request("audio/getVolume", id = "audio-state-" + java.util.UUID.randomUUID())
