@@ -99,7 +99,7 @@ class MainActivity : Activity() {
                 foregroundApp != "com.webos.app.livetv" ||
                 !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(),lastForegroundAt)) return
             lastNumberSequence = "Kanal $number: ${index+1}/${keys.size} (${keys[index]})"
-            if (!pointerPacket("type:button\nname:${keys[index]}\n\n")) {
+            if (!pointerPacket(RemotePacket.button(keys[index]))) {
                 cancelNumber(); report("Kanal komutu gönderilemedi."); return
             }
             if (index + 1 < keys.size) handler.postDelayed({ sendAt(index + 1) }, ChannelNumber.delayAfter(keys[index], keys[index+1]))
@@ -259,7 +259,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Uydu Kanal Geçiş Düzeltmesi"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Hızlı Kontrol ve Arka Plan"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -269,6 +269,7 @@ class MainActivity : Activity() {
         dashboardScroll = ScrollView(this).apply { isFillViewport = true; addView(dashboard) }
         pageHost.addView(dashboardScroll)
         createPage("Bağlantı ve ayarlar")
+        button("Gelişmiş bağlantı tanılama") { showPage("Bağlantı tanılama") }
         host = EditText(this).apply { hint = "LG TV yerel IPv4 adresi"; setSingleLine(); setText(preferences.getString("host","")) }
         content.addView(host)
         discoverButton = Button(this).apply { text = "LG televizyonları otomatik bul"; setOnClickListener { discover() } }
@@ -572,7 +573,37 @@ class MainActivity : Activity() {
         button("← Kontrol merkezi") { showDashboard() }
         content.addView(TextView(this).apply { text = name; textSize = 24f; setTextColor(0xFF83E8FF.toInt()) })
     }
+    private lateinit var quickFavorites: LinearLayout
+    private fun refreshQuickFavorites() {
+        if (!::quickFavorites.isInitialized) return
+        quickFavorites.removeAllViews()
+        if (!paired || activeIp.isBlank()) return
+        val items = favorites()
+        val entries = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+            .filter { it.optString("kind") in setOf("channelNumber","channel","hdmi","input") }.take(6)
+        if (entries.isEmpty()) return
+        quickFavorites.addView(TextView(this).apply {
+            text = "Hızlı favoriler"; textSize = 20f; setTextColor(0xFF83E8FF.toInt())
+        })
+        val token = generation
+        val ip = activeIp
+        for (group in entries.chunked(3)) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (item in group) {
+                val kind = item.optString("kind")
+                val id = item.optString("id")
+                val label = item.optString("title")
+                row.addView(Button(this).apply {
+                    text = if (kind == "hdmi" || kind == "input") inputTitle(id,label) else label
+                    cardStyle(this)
+                    setOnClickListener { if (paired && token == generation && ip == activeIp) openFavorite(kind,id) }
+                }, LinearLayout.LayoutParams(0,dp(64),1f).apply { setMargins(dp(4),dp(4),dp(4),dp(4)) })
+            }
+            quickFavorites.addView(row)
+        }
+    }
     private fun showDashboard() {
+        refreshQuickFavorites()
         currentPage = ""
         pages.values.forEach { it.visibility = android.view.View.GONE }
         dashboardScroll.visibility = android.view.View.VISIBLE
@@ -605,7 +636,7 @@ class MainActivity : Activity() {
             "LG TV ayarları" to { showPage("LG TV ayarları") },
             "Magic Remote ve klavye" to { showPage("Magic Remote ve klavye") },
             "Bağlantı ve ayarlar" to { showPage("Bağlantı ve ayarlar") },
-            "Bağlantı tanılama" to { showPage("Bağlantı tanılama") },
+            "Sayısal kumanda" to { showPage("Sayısal kumanda") },
             "Google TV ana ekranı" to {
                 stopAuto(); physicalMode.isChecked = false
                 returnToBox()
@@ -624,6 +655,9 @@ class MainActivity : Activity() {
                 row.addView(card, LinearLayout.LayoutParams(0,dp(96),1f).apply { setMargins(dp(6),dp(6),dp(6),dp(6)) })
             }
         }
+        quickFavorites = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        dashboard.addView(quickFavorites)
+        refreshQuickFavorites()
     }
     private fun returnToBox() {
         if (!paired || !boxApp.matches(Regex("com\\.webos\\.app\\.hdmi[1-9][0-9]*"))) {
@@ -1251,6 +1285,7 @@ class MainActivity : Activity() {
         }
         preferences.edit().putString(favoriteKey(), updated.toString()).apply()
         renderFavorites()
+        refreshQuickFavorites()
         report(if (exists) "Favoriden çıkarıldı." else "Favoriye eklendi.")
     }
     private fun openFavorite(kind: String, id: String) {
@@ -1338,7 +1373,7 @@ class MainActivity : Activity() {
         pointerPacket("type:move\ndx:${dx.coerceIn(-100,100)}\ndy:${dy.coerceIn(-100,100)}\ndown:0\n\n")
     }
     private fun key(name: String) {
-        pointerPacket("type:button\nname:$name\n\n")
+        pointerPacket(RemotePacket.button(name))
     }
     override fun onDestroy() {
         clearHdmiReturn()

@@ -63,7 +63,7 @@ internal class StandbyConnection(context: Context) {
             } else name
             val ws = pointer
             routed && pointerReady && BackgroundRouteSafety.valid(source, box, android.os.SystemClock.elapsedRealtime(), sourceAt) &&
-                ws != null && ws.queueSize() <= 8192L && ws.send("type:button\\nname:$mapped\\n\\n")
+                ws != null && ws.queueSize() <= 8192L && ws.send(RemotePacket.button(mapped))
         }
         KeyProbeService.onExit = { reason ->
             revoke()
