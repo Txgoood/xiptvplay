@@ -49,17 +49,34 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var host: EditText
     private lateinit var content: LinearLayout
+    private lateinit var dashboard: LinearLayout
+    private lateinit var pageHost: android.widget.FrameLayout
+    private lateinit var dashboardScroll: ScrollView
+    private val pages = linkedMapOf<String, ScrollView>()
+    private var currentPage = ""
+    private var lastCard: Button? = null
     @Volatile private var paired = false
     private val preferences by lazy { getSharedPreferences("tv", MODE_PRIVATE) }
     private fun report(s: String) = runOnUiThread { status.text = s }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40,24,40,24) }
-        setContentView(ScrollView(this).apply { addView(content) })
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Uydu ve Kanal Yönetimi"; textSize = 22f }
-        content.addView(versionLabel)
+        window.setFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN, android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF101827.toInt())
+            setPadding(dp(28), dp(14), dp(28), dp(14))
+        }
+        setContentView(root)
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – TV Kontrol Merkezi"; textSize = 22f }
+        root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
-        content.addView(status)
+        root.addView(status)
+        pageHost = FrameLayout(this)
+        root.addView(pageHost, LinearLayout.LayoutParams(-1, 0, 1f))
+        dashboard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        dashboardScroll = ScrollView(this).apply { isFillViewport = true; addView(dashboard) }
+        pageHost.addView(dashboardScroll)
+        createPage("Bağlantı ve ayarlar")
         host = EditText(this).apply { hint = "LG TV yerel IPv4 adresi"; setSingleLine(); setText(preferences.getString("host","")) }
         content.addView(host)
         discoverButton = Button(this).apply { text = "LG televizyonları otomatik bul"; setOnClickListener { discover() } }
@@ -116,7 +133,8 @@ class MainActivity : Activity() {
             }
         }
         content.addView(autoMode)
-        button("LG ana menüsü") { if (autoArmed && paired && pointerReady) physicalMode.isChecked = true; key("HOME") }
+        createPage("LG kumanda")
+        button("LG ana menüsü") { openLgHome() }
         button("Yukarı") { key("UP") }
         val row = LinearLayout(this)
         for ((label,cmd) in listOf("Sol" to "LEFT","OK" to "ENTER","Sağ" to "RIGHT")) {
@@ -125,10 +143,8 @@ class MainActivity : Activity() {
         content.addView(row)
         button("Aşağı") { key("DOWN") }
         button("Geri") { key("BACK") }
-        button("Canlı TV / Uydu") {
-            launchTarget("system.launcher/launch", JSONObject().put("id", "com.webos.app.livetv"))
-            if (paired) livePendingUntil = android.os.SystemClock.elapsedRealtime() + 12000
-        }
+        createPage("Uydu ve kanallar")
+        button("Canlı TV / Uydu") { openLiveTv() }
         channelLabel = TextView(this).apply { text = "Aktif kanal: bilinmiyor"; textSize = 18f }
         content.addView(channelLabel)
         button("Kanal +") { changeChannel("tv/channelUp") }
@@ -136,17 +152,100 @@ class MainActivity : Activity() {
         button("Uydu kanallarını listele") { request("tv/getChannelList", id = "channels-" + java.util.UUID.randomUUID()) }
         channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(channelList)
+        createPage("TV girişleri")
         button("Girişleri yenile") { request("tv/getExternalInputList") }
         inputList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(inputList)
+        createPage("LG uygulamaları")
         button("LG uygulamalarını yenile") { loadApps() }
         appList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(appList)
+        buildDashboard()
+        showDashboard()
         handler.post(sourcePoll)
         if (host.text.isNotBlank() && !preferences.getString("key_${host.text}", "").isNullOrBlank()) connect()
     }
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+    private fun cardStyle(button: Button) {
+        val states = android.graphics.drawable.StateListDrawable()
+        fun shape(color: Int, border: Int): android.graphics.drawable.GradientDrawable =
+            android.graphics.drawable.GradientDrawable().apply {
+                setColor(color); cornerRadius = dp(12).toFloat(); setStroke(dp(2), border)
+            }
+        states.addState(intArrayOf(android.R.attr.state_focused), shape(0xFF245A74.toInt(), 0xFF83E8FF.toInt()))
+        states.addState(intArrayOf(), shape(0xFF24344A.toInt(), 0xFF40536D.toInt()))
+        button.background = states
+        button.setTextColor(0xFFF3F7FF.toInt())
+        button.textSize = 19f
+        button.isAllCaps = false
+        button.minimumHeight = dp(56)
+        button.setPadding(dp(16), dp(8), dp(16), dp(8))
+    }
+    private fun createPage(name: String) {
+        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(8), dp(4), dp(8)) }
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(content); visibility = android.view.View.GONE }
+        pages[name] = scroll
+        pageHost.addView(scroll)
+        button("← Kontrol merkezi") { showDashboard() }
+        content.addView(TextView(this).apply { text = name; textSize = 24f; setTextColor(0xFF83E8FF.toInt()) })
+    }
+    private fun showDashboard() {
+        currentPage = ""
+        pages.values.forEach { it.visibility = android.view.View.GONE }
+        dashboardScroll.visibility = android.view.View.VISIBLE
+        (lastCard ?: (dashboard.getChildAt(1) as? LinearLayout)?.getChildAt(0))?.requestFocus()
+    }
+    private fun showPage(name: String) {
+        val page = pages[name] ?: return
+        currentPage = name
+        dashboardScroll.visibility = android.view.View.GONE
+        pages.values.forEach { it.visibility = if (it === page) android.view.View.VISIBLE else android.view.View.GONE }
+        page.scrollTo(0,0)
+        (page.getChildAt(0) as? LinearLayout)?.getChildAt(0)?.requestFocus()
+    }
+    private fun buildDashboard() {
+        dashboard.addView(TextView(this).apply { text = "TV KONTROL MERKEZİ"; textSize = 26f; setTextColor(0xFF83E8FF.toInt()); setPadding(dp(8),dp(12),0,dp(12)) })
+        val cards = listOf(
+            "Canlı TV / Uydu" to { openLiveTv() },
+            "LG ana ekranı" to { openLgHome() },
+            "LG uygulamaları" to { showPage("LG uygulamaları") },
+            "TV girişleri" to { showPage("TV girişleri") },
+            "Uydu ve kanallar" to { showPage("Uydu ve kanallar") },
+            "LG kumanda" to { showPage("LG kumanda") },
+            "Bağlantı ve ayarlar" to { showPage("Bağlantı ve ayarlar") },
+            "Google TV ana ekranı" to {
+                stopAuto(); physicalMode.isChecked = false
+                startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME))
+            }
+        )
+        for (group in cards.chunked(3)) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            dashboard.addView(row)
+            for ((label, action) in group) {
+                val card = Button(this).apply {
+                    text = label
+                    cardStyle(this)
+                    setOnClickListener { lastCard = this; action() }
+                }
+                row.addView(card, LinearLayout.LayoutParams(0,dp(96),1f).apply { setMargins(dp(6),dp(6),dp(6),dp(6)) })
+            }
+        }
+    }
+    private fun openLgHome() {
+        if (autoArmed && paired && pointerReady) physicalMode.isChecked = true
+        key("HOME")
+    }
+    private fun openLiveTv() {
+        launchTarget("system.launcher/launch", JSONObject().put("id", "com.webos.app.livetv"))
+        if (paired) livePendingUntil = android.os.SystemClock.elapsedRealtime() + 12000
+    }
     private fun button(label: String, action: () -> Unit) {
-        content.addView(Button(this).apply { text = label; setOnClickListener { action() } })
+        content.addView(Button(this).apply { text = label; cardStyle(this); setOnClickListener { action() } },
+            LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(6) })
+    }
+    @Deprecated("Legacy back handling for Android TV")
+    override fun onBackPressed() {
+        if (currentPage.isNotBlank()) showDashboard() else super.onBackPressed()
     }
     private fun discover() {
         discoverButton.isEnabled = false
@@ -411,6 +510,7 @@ class MainActivity : Activity() {
         for ((id, title) in entries.entries.sortedBy { it.value.lowercase(java.util.Locale.ROOT) }) {
             panel.addView(Button(this).apply {
                 text = title
+                cardStyle(this)
                 setOnClickListener {
                     if (isInput) launchTarget("tv/switchInput", JSONObject().put("inputId", id))
                     else launchTarget("system.launcher/launch", JSONObject().put("id", id))
