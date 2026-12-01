@@ -67,7 +67,7 @@ class MainActivity : Activity() {
     private var lastForegroundAt = 0L
     private lateinit var sourceLabel: TextView
     private lateinit var autoMode: CheckBox
-    private val maxRetries = 8
+    private val maxRetries = ReconnectPolicy.FAST_ATTEMPTS
     private val discoveryExecutor = Executors.newSingleThreadExecutor()
     private lateinit var discoverButton: Button
     private lateinit var versionLabel: TextView
@@ -98,7 +98,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Kalıcı Otomatik Kumanda"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Bağlantı Dayanıklılığı"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -517,12 +517,12 @@ class MainActivity : Activity() {
         paired = false; pointerReady = false
         generation++
         pointer?.cancel(); pointer = null; control?.cancel(); control = null
-        if (preferences.getString("key_$activeIp", "").isNullOrBlank() || retryCount >= maxRetries) {
+        if (preferences.getString("key_$activeIp", "").isNullOrBlank()) {
             report("$reason — yeniden Bağlan düğmesine basın."); return@runOnUiThread
         }
-        val seconds = minOf(30, 2 shl retryCount.coerceAtMost(4))
-        retryCount++
-        report("$reason — $seconds sn sonra yeniden bağlantı ($retryCount/$maxRetries)")
+        val seconds = ReconnectPolicy.delaySeconds(retryCount)
+        retryCount = (retryCount + 1).coerceAtMost(maxRetries + 1)
+        report("$reason — $seconds sn sonra yeniden bağlantı" + if (retryCount > maxRetries) " (bekleme modu)" else " ($retryCount/$maxRetries)")
         val ip = activeIp
         val task = Runnable { retryTask = null; if (!stopped && !isDestroyed) openConnection(ip) }
         retryTask = task; handler.postDelayed(task, seconds * 1000L)
@@ -693,7 +693,7 @@ class MainActivity : Activity() {
             "HDMI öğrenildi: " + if (boxApp.isNotBlank()) "evet" else "hayır",
             "Aktif kaynak: ${foregroundApp.ifBlank { "bilinmiyor" }}",
             "Kaynak bilgisi yaşı: " + if (age < 0) "bilinmiyor" else "$age sn",
-            "Yeniden bağlantı denemesi: $retryCount / $maxRetries",
+            "Yeniden bağlantı: " + if (retryCount > maxRetries) "seyrek otomatik deneme" else "$retryCount / $maxRetries",
             "Son algılanan tuş: $lastKeyTest",
             "Son kumanda çıkışı: $lastRouteExit",
             "Son LG komut hatası: $lastCommandError",
@@ -892,6 +892,7 @@ class MainActivity : Activity() {
         if (denied && uri in setOf("tv/getCurrentChannel", "tv/getChannelList", "tv/getExternalInputList", "com.webos.applicationManager/listApps", "com.webos.applicationManager/listLaunchPoints")) deniedUris.add(uri)
         refreshDiagnostics()
         if (id == "register") {
+            // Rejected credentials must not trigger unattended pairing loops.
             disconnect()
             report("LG eşleştirme reddedildi. Bağlantı ayarlarından LG eşleştirmesini yenileyin.")
             return

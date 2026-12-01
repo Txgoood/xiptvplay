@@ -78,6 +78,6 @@ internal class StandbyConnection(context: Context) {
         socket?.cancel(); socket = null
         attempt = (attempt + 1).coerceAtMost(6)
         handler.removeCallbacks(retry)
-        handler.postDelayed(retry, (5L shl attempt).coerceAtMost(300L) * 1000L)
+        handler.postDelayed(retry, ReconnectPolicy.standbyDelaySeconds(attempt) * 1000L)
     }
 }
