@@ -1,5 +1,5 @@
 name: Build Universal Remote APK
-run-name: XIPTV Universal Remote v0.1.3 - Build #${{ github.run_number }} - LG Kesfi ve Maven Yeniden Deneme
+run-name: XIPTV Universal Remote v0.1.4 - Build #${{ github.run_number }} - Otomatik Yeniden Baglanti
 on:
   push:
     branches: [feat/universal-remote]
@@ -58,9 +58,9 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee /tmp/remote-badging.txt
           grep -q "package: name='com.xiptvplay.universalremote'" /tmp/remote-badging.txt
           mkdir -p dist
-          cp "$apk" "dist/XIPTV-Universal-Remote-v0.1.3-build-${GITHUB_RUN_NUMBER}-LG-Kesfi-Maven-Retry.apk"
+          cp "$apk" "dist/XIPTV-Universal-Remote-v0.1.4-build-${GITHUB_RUN_NUMBER}-Otomatik-Yeniden-Baglanti.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: XIPTV-Universal-Remote-v0.1.3-build-${{ github.run_number }}-LG-Kesfi-Maven-Retry
+          name: XIPTV-Universal-Remote-v0.1.4-build-${{ github.run_number }}-Otomatik-Yeniden-Baglanti
           path: universal-remote/dist/*.apk
           if-no-files-found: error

@@ -2,6 +2,8 @@ package com.xiptvplay.universalremote
 
 import android.app.Activity
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.*
 import okhttp3.*
 import org.json.JSONObject
@@ -13,9 +15,16 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
-    private var control: WebSocket? = null
-    private var pointer: WebSocket? = null
+    @Volatile private var control: WebSocket? = null
+    @Volatile private var pointer: WebSocket? = null
     @Volatile private var generation = 0
+    @Volatile private var pointerReady = false
+    private val handler = Handler(Looper.getMainLooper())
+    private var retryCount = 0
+    private var retryTask: Runnable? = null
+    private var activeIp = ""
+    private var stopped = false
+    private val maxRetries = 8
     private val discoveryExecutor = Executors.newSingleThreadExecutor()
     private lateinit var discoverButton: Button
     private lateinit var versionLabel: TextView
@@ -29,7 +38,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40,24,40,24) }
         setContentView(ScrollView(this).apply { addView(content) })
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Otomatik LG Keşfi"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Otomatik Yeniden Bağlantı"; textSize = 22f }
         content.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         content.addView(status)
@@ -38,6 +47,7 @@ class MainActivity : Activity() {
         discoverButton = Button(this).apply { text = "LG televizyonları otomatik bul"; setOnClickListener { discover() } }
         content.addView(discoverButton)
         button("Bağlan / Eşleştir") { connect() }
+        button("Bağlantıyı kes") { disconnect() }
         button("LG ana menüsü") { key("HOME") }
         button("Yukarı") { key("UP") }
         val row = LinearLayout(this)
@@ -51,6 +61,7 @@ class MainActivity : Activity() {
         button("Kanal -") { request("tv/channelDown") }
         button("Girişleri listele") { request("tv/getExternalInputList") }
         button("LG uygulamalarını listele") { request("com.webos.applicationManager/listLaunchPoints") }
+        if (host.text.isNotBlank() && !preferences.getString("key_${host.text}", "").isNullOrBlank()) connect()
     }
     private fun button(label: String, action: () -> Unit) {
         content.addView(Button(this).apply { text = label; setOnClickListener { action() } })
@@ -88,13 +99,42 @@ class MainActivity : Activity() {
     }
     private fun connect() {
         val ip = host.text.toString().trim()
+        retryTask?.let { handler.removeCallbacks(it) }; retryTask = null
+        retryCount = 0
+        stopped = false
+        openConnection(ip)
+    }
+    private fun disconnect() {
+        stopped = true; generation++
+        retryTask?.let { handler.removeCallbacks(it) }; retryTask = null
+        paired = false; pointerReady = false
+        pointer?.cancel(); pointer = null; control?.cancel(); control = null
+        report("LG bağlantısı kesildi.")
+    }
+    private fun recover(token: Int, reason: String) = runOnUiThread {
+        if (isDestroyed || isFinishing || stopped || token != generation || retryTask != null) return@runOnUiThread
+        paired = false; pointerReady = false
+        generation++
+        pointer?.cancel(); pointer = null; control?.cancel(); control = null
+        if (preferences.getString("key_$activeIp", "").isNullOrBlank() || retryCount >= maxRetries) {
+            report("$reason — yeniden Bağlan düğmesine basın."); return@runOnUiThread
+        }
+        val seconds = minOf(30, 2 shl retryCount.coerceAtMost(4))
+        retryCount++
+        report("$reason — $seconds sn sonra yeniden bağlantı ($retryCount/$maxRetries)")
+        val ip = activeIp
+        val task = Runnable { retryTask = null; if (!stopped && !isDestroyed) openConnection(ip) }
+        retryTask = task; handler.postDelayed(task, seconds * 1000L)
+    }
+    private fun openConnection(ip: String) {
         val parts = ip.split(".").map { it.toIntOrNull() ?: -1 }
         if (parts.size != 4 || parts.any { it !in 0..255 } ||
             !(parts[0] == 10 || parts[0] == 192 && parts[1] == 168 || parts[0] == 172 && parts[1] in 16..31)) {
             report("Özel yerel IPv4 adresi girin."); return
         }
+        activeIp = ip
         val token = ++generation
-        paired = false; pointer?.cancel(); pointer = null; control?.cancel()
+        paired = false; pointerReady = false; pointer?.cancel(); pointer = null; control?.cancel()
         report("LG bağlantısı kuruluyor...")
         control = client.newWebSocket(Request.Builder().url("ws://$ip:3000").build(), object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
@@ -112,7 +152,8 @@ class MainActivity : Activity() {
                     val payload = msg.optJSONObject("payload") ?: JSONObject()
                     if (msg.optString("type") == "registered") {
                         paired = true
-                        preferences.edit().putString("host",ip).putString("key_$ip",payload.optString("client-key")).apply()
+                        val saved = payload.optString("client-key")
+                        preferences.edit().putString("host",ip).apply { if(saved.isNotBlank()) putString("key_$ip",saved) }.apply()
                         report("LG eşleştirildi; kumanda bağlantısı kuruluyor.")
                         request("com.webos.service.networkinput/getPointerInputSocket")
                     } else if (payload.has("socketPath")) {
@@ -120,8 +161,10 @@ class MainActivity : Activity() {
                         val parsed = url.toHttpUrlOrNullCompat()
                         if (parsed == null || parsed.host != ip || parsed.port !in listOf(3000,3001)) { report("Beklenmeyen kumanda adresi"); return }
                         pointer = client.newWebSocket(Request.Builder().url(url).build(),object: WebSocketListener() {
-                            override fun onOpen(webSocket: WebSocket,response: Response) { if(token == generation) report("LG kumanda bağlantısı hazır") else webSocket.cancel() }
-                            override fun onFailure(webSocket: WebSocket,t: Throwable,response: Response?) { if(token == generation) report("Kumanda bağlantısı hatası: ${t.message}") }
+                            override fun onOpen(webSocket: WebSocket,response: Response) { if(token == generation) { pointerReady = true; runOnUiThread { if(token == generation) { retryCount = 0; report("LG kumanda bağlantısı hazır") } } } else webSocket.cancel() }
+                            override fun onFailure(webSocket: WebSocket,t: Throwable,response: Response?) { recover(token, "Kumanda bağlantısı koptu") }
+                            override fun onClosed(webSocket: WebSocket,code: Int,reason: String) { recover(token, "Kumanda bağlantısı kapandı") }
+                            override fun onClosing(webSocket: WebSocket,code: Int,reason: String) { webSocket.close(code, null) }
                         })
                     } else if (payload.has("devices") || payload.has("launchPoints")) {
                         val isInput = payload.has("devices")
@@ -139,8 +182,9 @@ class MainActivity : Activity() {
                     } else if(msg.optString("type") == "error") report("LG hatası: ${msg.optString("error")}")
                 } catch(e: Exception) { report("Yanıt hatası: ${e.message}") }
             }
-            override fun onFailure(ws: WebSocket,t: Throwable,response: Response?) { if(token == generation) { paired = false; report("Bağlantı hatası: ${t.message}") } }
-            override fun onClosed(ws: WebSocket,code: Int,reason: String) { if(token == generation) { paired = false; report("LG bağlantısı kapandı") } }
+            override fun onFailure(ws: WebSocket,t: Throwable,response: Response?) { recover(token, "LG bağlantısı koptu") }
+            override fun onClosed(ws: WebSocket,code: Int,reason: String) { recover(token, "LG bağlantısı kapandı") }
+            override fun onClosing(ws: WebSocket,code: Int,reason: String) { ws.close(code, null) }
         })
     }
     private fun String.toHttpUrlOrNullCompat(): HttpUrl? = try { Request.Builder().url(this).build().url } catch(e: Exception) { null }
@@ -149,7 +193,7 @@ class MainActivity : Activity() {
         if(control?.send(JSONObject().put("type","request").put("id",java.util.UUID.randomUUID().toString()).put("uri","ssap://$uri").put("payload",payload).toString()) != true) report("LG bağlantısı yok")
     }
     private fun key(name: String) {
-        if(!paired || pointer?.send("type:button\nname:$name\n\n") != true) report("Kumanda bağlantısı hazır değil")
+        if(!paired || !pointerReady || pointer?.send("type:button\nname:$name\n\n") != true) report("Kumanda bağlantısı hazır değil")
     }
-    override fun onDestroy() { generation++; paired = false; pointer?.cancel(); control?.cancel(); discoveryExecutor.shutdownNow(); client.dispatcher.executorService.shutdown(); super.onDestroy() }
+    override fun onDestroy() { stopped = true; handler.removeCallbacksAndMessages(null); generation++; paired = false; pointerReady = false; pointer?.cancel(); control?.cancel(); discoveryExecutor.shutdownNow(); client.dispatcher.executorService.shutdown(); super.onDestroy() }
 }
