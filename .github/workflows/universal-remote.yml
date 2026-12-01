@@ -1,5 +1,5 @@
 name: Build Universal Remote APK
-run-name: 'Build #${{ github.run_number }} - v0.9.7 - Kumanda-Guvenligi'
+run-name: 'Build #${{ github.run_number }} - v0.9.8 - Otomatik-Kumanda-Gecisi'
 on:
   push:
     branches: [feat/universal-remote]
@@ -95,10 +95,10 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee /tmp/remote-badging.txt
           grep -q "package: name='com.xiptvplay.universalremote'" /tmp/remote-badging.txt
           mkdir -p dist
-          cp "$apk" "dist/XIPTV-Universal-Remote-v0.9.7-build-${GITHUB_RUN_NUMBER}-Kumanda-Guvenligi-${SIGNING_MODE}.apk"
+          cp "$apk" "dist/XIPTV-Universal-Remote-v0.9.8-build-${GITHUB_RUN_NUMBER}-Otomatik-Kumanda-Gecisi-${SIGNING_MODE}.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: XIPTV-Universal-Remote-v0.9.7-build-${{ github.run_number }}-Kumanda-Guvenligi-${{ steps.signing.outputs.mode }}
+          name: XIPTV-Universal-Remote-v0.9.8-build-${{ github.run_number }}-Otomatik-Kumanda-Gecisi-${{ steps.signing.outputs.mode }}
           path: universal-remote/dist/*.apk
           if-no-files-found: error
       - name: Remove signing material

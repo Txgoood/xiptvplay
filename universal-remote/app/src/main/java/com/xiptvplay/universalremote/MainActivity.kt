@@ -47,6 +47,8 @@ class MainActivity : Activity() {
     private var fallbackListRequestId: String? = null
     private var boxApp = ""
     private var autoArmed = false
+    private var homeTransitionUntil = 0L
+    private lateinit var setupLabel: TextView
     private var lastForegroundAt = 0L
     private lateinit var sourceLabel: TextView
     private lateinit var autoMode: CheckBox
@@ -81,7 +83,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Kumanda Güvenliği"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Otomatik Kumanda Geçişi"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -107,6 +109,7 @@ class MainActivity : Activity() {
         button("Bağlan / Eşleştir") { connect() }
         button("Bağlantıyı kes") { disconnect() }
         button("LG eşleştirmesini yenile") { resetPairing() }
+        button("Otomatik kumanda kurulumunu başlat") { guideAutoSetup() }
         button("Erişilebilirlik ayarları (tuş testi)") {
             startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
@@ -165,6 +168,8 @@ class MainActivity : Activity() {
             }
         }
         content.addView(autoMode)
+        setupLabel = TextView(this).apply { textSize = 18f }
+        content.addView(setupLabel)
         val channelKeyOption = CheckBox(this).apply {
             text = "Canlı TV'de yukarı/aşağı: kanal değiştir"
             isChecked = preferences.getBoolean("channel_keys", false)
@@ -393,8 +398,13 @@ class MainActivity : Activity() {
         }
     }
     private fun openLgHome() {
-        if (autoArmed && paired && pointerReady) physicalMode.isChecked = true
-        key("HOME")
+        physicalMode.isChecked = false
+        homeTransitionUntil = 0L
+        if (pointerPacket("type:button\nname:HOME\n\n") && autoArmed) {
+            homeTransitionUntil = android.os.SystemClock.elapsedRealtime() + 12000L
+            sourceRequestId = null
+            pollForeground()
+        }
     }
     private fun openLiveTv() {
         launchTarget("system.launcher/launch", JSONObject().put("id", "com.webos.app.livetv"))
@@ -593,9 +603,47 @@ class MainActivity : Activity() {
     }
     private fun stopAuto() {
         autoArmed = false
+        homeTransitionUntil = 0L
         if (::autoMode.isInitialized) autoMode.isChecked = false
     }
+    private fun guideAutoSetup() {
+        if (!KeyProbeService.connected) {
+            android.app.AlertDialog.Builder(this).setTitle("Xiaomi kumandası kurulumu")
+                .setMessage("Android erişilebilirlik ayarlarında XIPTV Kumanda Tuş Testi servisini etkinleştirin. Sonra bu düğmeye tekrar basın. HOME ve güç tuşları Android'e bırakılır.")
+                .setPositiveButton("Ayarları aç") { _, _ -> startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                .setNegativeButton("İptal", null).show()
+            return
+        }
+        if (!paired || !pointerReady) { report("Önce LG TV bağlantısını kurun."); return }
+        if (boxApp.isBlank()) {
+            if (foregroundApp.contains("hdmi", true) && RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)) {
+                val candidate = foregroundApp
+                val token = generation
+                android.app.AlertDialog.Builder(this).setTitle("TV Box HDMI girişini doğrula")
+                    .setMessage("Şu an XIPTV ekranını LG televizyonunda görüyorsanız bu HDMI girişini kaydedin: $candidate")
+                    .setPositiveButton("Doğrula") { _, _ ->
+                        if (token == generation && paired && pointerReady && KeyProbeService.connected && foregroundApp == candidate && RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)) {
+                            boxApp = candidate
+                            preferences.edit().putString("box_app_$activeIp", candidate).apply()
+                            autoMode.isChecked = true
+                            refreshDiagnostics()
+                        }
+                    }.setNegativeButton("İptal", null).show()
+            } else { pollForeground(); report("TV Box HDMI görüntüsünü açın ve kaynak bilgisi geldikten sonra tekrar deneyin.") }
+            return
+        }
+        autoMode.isChecked = true
+        report("Otomatik LG modu hazır. Canlı TV veya bir LG uygulaması seçin.")
+    }
+    override fun onResume() {
+        super.onResume()
+        refreshDiagnostics()
+    }
     private fun refreshDiagnostics() {
+        if (::setupLabel.isInitialized) setupLabel.text = "Kurulum: " +
+            (if (KeyProbeService.connected) "Erişilebilirlik hazır" else "Erişilebilirlik gerekli") + " | " +
+            (if (boxApp.isNotBlank()) "HDMI kayıtlı" else "HDMI doğrulaması gerekli") + " | " +
+            (if (autoArmed) "Otomatik mod açık" else "Otomatik mod kapalı")
         if (!::diagnosticLabel.isInitialized) return
         val age = if (lastForegroundAt == 0L) -1L else (android.os.SystemClock.elapsedRealtime() - lastForegroundAt) / 1000
         diagnosticLabel.text = listOf(
@@ -641,6 +689,13 @@ class MainActivity : Activity() {
         if (app == boxApp && boxApp.isNotBlank()) {
             physicalMode.isChecked = false
         }
+        if (homeTransitionUntil > 0 && android.os.SystemClock.elapsedRealtime() <= homeTransitionUntil &&
+            autoArmed && paired && pointerReady && KeyProbeService.connected && boxApp.isNotBlank() &&
+            app != boxApp && !app.contains("hdmi", true)) {
+            homeTransitionUntil = 0L
+            physicalMode.isChecked = true
+            report("LG kumanda modu etkin.")
+        }
         if (livePendingUntil > 0 && app == "com.webos.app.livetv") {
             livePendingUntil = 0L
             refreshChannel()
@@ -650,7 +705,7 @@ class MainActivity : Activity() {
             pendingLaunch = null
             pendingRequestId = null
             if (autoArmed && paired && pointerReady && KeyProbeService.connected && !app.contains("hdmi", true) && app != boxApp) physicalMode.isChecked = true
-            report("LG uygulaması açıldı.")
+            report(if (physicalMode.isChecked) "LG uygulaması açıldı; kumanda modu etkin." else "LG uygulaması açıldı.")
         }
     }
     private val sourcePoll = object : Runnable {
@@ -668,7 +723,9 @@ class MainActivity : Activity() {
                 stopAuto()
                 physicalMode.isChecked = false
             }
-            if (currentPage == "Bağlantı tanılama") refreshDiagnostics()
+            if (homeTransitionUntil > 0 && android.os.SystemClock.elapsedRealtime() > homeTransitionUntil) homeTransitionUntil = 0L
+            if (autoArmed && !KeyProbeService.connected) { stopAuto(); physicalMode.isChecked = false }
+            if (currentPage == "Bağlantı tanılama" || currentPage == "Bağlantı ve ayarlar") refreshDiagnostics()
             handler.postDelayed(this, 3000)
         }
     }
@@ -907,10 +964,13 @@ class MainActivity : Activity() {
     private fun launchTarget(uri: String, payload: JSONObject) {
         if (!paired) { report("Önce LG TV ile eşleştirin."); return }
         physicalMode.isChecked = false
+        homeTransitionUntil = 0L
+        sourceRequestId = null
         pendingLaunch = if (uri == "system.launcher/launch") payload.optString("id").takeIf { it.isNotBlank() } else null
         launchDeadline = android.os.SystemClock.elapsedRealtime() + 12000
         pendingRequestId = "launch-" + java.util.UUID.randomUUID()
         request(uri, payload, pendingRequestId!!)
+        pollForeground()
         report("LG açılış komutu gönderildi.")
     }
     private fun String.toHttpUrlOrNullCompat(): HttpUrl? = try { Request.Builder().url(this).build().url } catch(e: Exception) { null }
