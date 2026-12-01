@@ -6,28 +6,37 @@ import android.widget.*
 import okhttp3.*
 import org.json.JSONObject
 import org.json.JSONArray
-import java.net.InetAddress
+import android.net.wifi.WifiManager
+import android.content.Context
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
     private val client = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
     private var control: WebSocket? = null
     private var pointer: WebSocket? = null
-    private var generation = 0
+    @Volatile private var generation = 0
+    private val discoveryExecutor = Executors.newSingleThreadExecutor()
+    private lateinit var discoverButton: Button
+    private lateinit var versionLabel: TextView
     private lateinit var status: TextView
     private lateinit var host: EditText
     private lateinit var content: LinearLayout
-    private var paired = false
+    @Volatile private var paired = false
     private val preferences by lazy { getSharedPreferences("tv", MODE_PRIVATE) }
     private fun report(s: String) = runOnUiThread { status.text = s }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40,24,40,24) }
         setContentView(ScrollView(this).apply { addView(content) })
-        status = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – TV Banner ve Simge"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Otomatik LG Keşfi"; textSize = 22f }
+        content.addView(versionLabel)
+        status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         content.addView(status)
         host = EditText(this).apply { hint = "LG TV yerel IPv4 adresi"; setSingleLine(); setText(preferences.getString("host","")) }
         content.addView(host)
+        discoverButton = Button(this).apply { text = "LG televizyonları otomatik bul"; setOnClickListener { discover() } }
+        content.addView(discoverButton)
         button("Bağlan / Eşleştir") { connect() }
         button("LG ana menüsü") { key("HOME") }
         button("Yukarı") { key("UP") }
@@ -45,6 +54,37 @@ class MainActivity : Activity() {
     }
     private fun button(label: String, action: () -> Unit) {
         content.addView(Button(this).apply { text = label; setOnClickListener { action() } })
+    }
+    private fun discover() {
+        discoverButton.isEnabled = false
+        report("Yerel ağda LG televizyonları aranıyor...")
+        discoveryExecutor.execute {
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val lock = wifi?.createMulticastLock("lg-discovery")
+            val result = try {
+                lock?.acquire()
+                LgDiscovery.scan()
+            } catch (e: Exception) {
+                emptyList()
+            } finally {
+                if (lock?.isHeld == true) lock.release()
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                discoverButton.isEnabled = true
+                if (result.isEmpty()) {
+                    report("LG TV bulunamadı. TV açık ve aynı ağda olmalı. IP adresini elle girebilirsiniz.")
+                } else {
+                    report("${result.size} LG TV bulundu. Televizyonu seçin.")
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("LG televizyon seçin")
+                        .setItems(result.toTypedArray()) { _, index ->
+                            host.setText(result[index])
+                            connect()
+                        }.setNegativeButton("İptal", null).show()
+                }
+            }
+        }
     }
     private fun connect() {
         val ip = host.text.toString().trim()
@@ -111,5 +151,5 @@ class MainActivity : Activity() {
     private fun key(name: String) {
         if(!paired || pointer?.send("type:button\nname:$name\n\n") != true) report("Kumanda bağlantısı hazır değil")
     }
-    override fun onDestroy() { generation++; paired = false; pointer?.cancel(); control?.cancel(); client.dispatcher.executorService.shutdown(); super.onDestroy() }
+    override fun onDestroy() { generation++; paired = false; pointer?.cancel(); control?.cancel(); discoveryExecutor.shutdownNow(); client.dispatcher.executorService.shutdown(); super.onDestroy() }
 }

@@ -1,5 +1,5 @@
 name: Build Universal Remote APK
-run-name: XIPTV Universal Remote v0.1.2 - Build #${{ github.run_number }} - TV Banner ve Simge
+run-name: XIPTV Universal Remote v0.1.3 - Build #${{ github.run_number }} - Otomatik LG Kesfi
 on:
   push:
     branches: [feat/universal-remote]
@@ -47,9 +47,9 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee /tmp/remote-badging.txt
           grep -q "package: name='com.xiptvplay.universalremote'" /tmp/remote-badging.txt
           mkdir -p dist
-          cp "$apk" "dist/XIPTV-Universal-Remote-v0.1.2-build-${GITHUB_RUN_NUMBER}-TV-Banner-Simge.apk"
+          cp "$apk" "dist/XIPTV-Universal-Remote-v0.1.3-build-${GITHUB_RUN_NUMBER}-Otomatik-LG-Kesfi.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: XIPTV-Universal-Remote-v0.1.2-build-${{ github.run_number }}-TV-Banner-Simge
+          name: XIPTV-Universal-Remote-v0.1.3-build-${{ github.run_number }}-Otomatik-LG-Kesfi
           path: universal-remote/dist/*.apk
           if-no-files-found: error
