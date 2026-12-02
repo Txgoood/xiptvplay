@@ -924,7 +924,8 @@ class MainActivity : Activity() {
     private var trustedMoveTried = false
     private fun startTrustedMove(old: String, next: String): Boolean {
         if (trustedMoveTried || old == next || paired || stopped || activeIp != old) return false
-        if (preferences.contains("key_$next") || preferences.getString("key_$old",null).isNullOrBlank()) return false
+        if (preferences.getString("key_$old",null).isNullOrBlank()) return false
+        if (preferences.contains("key_$next") && preferences.getString("tv_identity_$next",null) != preferences.getString("tv_identity_$old",null)) return false
         trustedMoveTried = true
         retryTask?.let { handler.removeCallbacks(it) }; retryTask = null
         host.setText(next)
@@ -987,8 +988,14 @@ class MainActivity : Activity() {
                                 if (token == generation && activeIp == ip) {
                                     val editor = preferences.edit()
                                     if (identity != null) editor.putString("tv_identity_$ip",identity)
-                                    AddressMigration.copies(preferences.all,trustedOld,ip).forEach { (key,value) -> editor.putString(key,value) }
+                                    val values = preferences.all
+                                    AddressMigration.copies(values,trustedOld,ip).forEach { (key,value) -> editor.putString(key,value) }
+                                    TrustedSettings.copies(values,trustedOld,ip).forEach { (k,v) ->
+                                        when(v) { is String -> editor.putString(k,v); is Boolean -> editor.putBoolean(k,v) }
+                                    }
                                     editor.apply()
+                                    boxApp = preferences.getString("box_app_$ip","") ?: ""
+                                    syncAutoPreference()
                                     renderFavorites(); refreshQuickFavorites()
                                 }
                             }

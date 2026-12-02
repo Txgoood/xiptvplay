@@ -10,7 +10,57 @@ import java.util.concurrent.TimeUnit
 
 /** Optional idle connection; routing only after an explicit, fresh activity handoff. */
 internal class StandbyConnection(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("tv", Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("tv", Context.MODE_PRIVATE)
+    private val discovery = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var scanRunning = false
+    private var lastScan = -LocalNetworkPolicy.SCAN_INTERVAL_MS
+    private fun scanIdentity(ip: String): LgDiscovery.Result {
+        val wifi = app.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+        val lock = try { wifi?.createMulticastLock("lg-standby-discovery") } catch (_: Exception) { null }
+        return try {
+            try { lock?.acquire() } catch (_: Exception) {}
+            LgDiscovery.scanDetailed(ip)
+        } catch (_: Exception) { LgDiscovery.Result(emptyList(),emptyMap()) }
+        finally { if (lock?.isHeld == true) lock.release() }
+    }
+    private fun learnIdentity(ip: String,token: Int) {
+        if (prefs.contains("tv_identity_$ip") || scanRunning) return
+        scanRunning = true
+        discovery.execute {
+            val result = scanIdentity(ip)
+            handler.post {
+                scanRunning = false
+                if (!enabled || token != generation || !controlReady || prefs.getString("host","") != ip) return@post
+                val id = result.identities[ip] ?: return@post
+                if (result.identities.values.count { it == id } == 1) prefs.edit().putString("tv_identity_$ip",id).apply()
+            }
+        }
+    }
+    private fun recoverAddress() {
+        val old = prefs.getString("host","") ?: ""
+        val id = prefs.getString("tv_identity_$old",null) ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (scanRunning || !LocalNetworkPolicy.shouldScan(attempt,now,lastScan)) return
+        scanRunning = true; lastScan = now
+        discovery.execute {
+            val result = scanIdentity(old)
+            handler.post {
+                scanRunning = false
+                if (!enabled || controlReady || prefs.getString("host","") != old ||
+                    prefs.getString("tv_identity_$old",null) != id) return@post
+                val next = TvIdentity.uniqueMatch(id,old,result.identities) ?: return@post
+                val key = prefs.getString("key_$old",null) ?: return@post
+                if (key.isBlank()) return@post
+                // Existing destination credential may belong to another TV; do not overwrite it.
+                if (prefs.contains("key_$next") && prefs.getString("tv_identity_$next",null) != id) return@post
+                handler.removeCallbacks(retry)
+                generation++; socket?.cancel(); socket = null
+                revoke()
+                connect(next,old)
+            }
+        }
+    }
     private val handler = Handler(Looper.getMainLooper())
     private val client = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).pingInterval(25, TimeUnit.SECONDS).build()
     private var socket: WebSocket? = null
@@ -101,6 +151,7 @@ internal class StandbyConnection(context: Context) {
         enabled = true
         status = "bağlantı hazırlanıyor"
         attempt = 0
+        lastScan = -LocalNetworkPolicy.SCAN_INTERVAL_MS
         connect()
     }
     fun stop() {
@@ -114,13 +165,14 @@ internal class StandbyConnection(context: Context) {
     }
     fun dispose() {
         stop()
+        discovery.shutdownNow()
         client.dispatcher.executorService.shutdown()
         client.connectionPool.evictAll()
     }
-    private fun connect() {
+    private fun connect(candidate: String? = null,old: String? = null) {
         if (!enabled) return
-        val ip = prefs.getString("host", "") ?: ""
-        val key = prefs.getString("key_$ip", "") ?: ""
+        val ip = candidate ?: (prefs.getString("host", "") ?: "")
+        val key = prefs.getString("key_${old ?: ip}", "") ?: ""
         if (key.isBlank() || !LocalNetworkPolicy.privateIpv4(ip)) {
             enabled = false
             status = "kayıtlı eşleştirme gerekli"
@@ -145,10 +197,26 @@ internal class StandbyConnection(context: Context) {
                     if (!enabled || token != generation) return@post
                     val msg = try { JSONObject(text) } catch (_: Exception) { return@post }
                     if (msg.optString("type") == "registered") {
+                        if (registered) return@post
                         registered = true
+                        if (old != null) {
+                            val id = prefs.getString("tv_identity_$old",null)
+                            val newKey = msg.optJSONObject("payload")?.optString("client-key")?.takeIf { it.isNotBlank() } ?: key
+                            val editor = prefs.edit().putString("host",ip).putString("key_$ip",newKey)
+                            if (id != null) editor.putString("tv_identity_$ip",id)
+                            val values = prefs.all
+                            AddressMigration.copies(values,old,ip).forEach { (k,v) -> editor.putString(k,v) }
+                            TrustedSettings.copies(values,old,ip).forEach { (k,v) ->
+                                when(v) { is String -> editor.putString(k,v); is Boolean -> editor.putBoolean(k,v) }
+                            }
+                            editor.apply()
+                            box = prefs.getString("box_app_$ip","") ?: ""
+                            recordEvent("Arka planda kayıtlı izinle IP geçişi: $old → $ip")
+                        }
                         controlReady = true
                         status = "LG eşleştirmesi hazır"
                         attempt = 0
+                        learnIdentity(ip,token)
                         if (grant != null) {
                             if (!BackgroundRouteSafety.validBox(box) || !BackgroundRouteSafety.grantFresh(android.os.SystemClock.elapsedRealtime(), grantUntil) ||
                                 !send("com.webos.service.networkinput/getPointerInputSocket", "standby-pointer")) {
@@ -206,5 +274,6 @@ internal class StandbyConnection(context: Context) {
         val delay = ReconnectPolicy.standbyDelaySeconds(attempt)
         status = "LG bekleniyor ($delay sn)"
         handler.postDelayed(retry, delay * 1000L)
+        recoverAddress()
     }
 }
