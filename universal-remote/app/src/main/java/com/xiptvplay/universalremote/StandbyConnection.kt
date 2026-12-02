@@ -67,7 +67,7 @@ internal class StandbyConnection(context: Context) {
         }
     }
     private val handler = Handler(Looper.getMainLooper())
-    private val client = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).connectTimeout(4, TimeUnit.SECONDS).pingInterval(8, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).connectTimeout(4, TimeUnit.SECONDS).pingInterval(20, TimeUnit.SECONDS).build()
     private var socket: WebSocket? = null
     private var enabled = false
     var status = "kapalı"
@@ -273,8 +273,8 @@ internal class StandbyConnection(context: Context) {
                     }
                 }
             }
-            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) { handler.post { failed(token) } }
-            override fun onClosed(ws: WebSocket, code: Int, reason: String) { handler.post { failed(token) } }
+            override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) { handler.post { if (enabled && token == generation) { recordEvent("Arka plan kontrol soketi: ${t.javaClass.simpleName}; HTTP=${response?.code ?: "-"}"); failed(token) } } }
+            override fun onClosed(ws: WebSocket, code: Int, reason: String) { handler.post { if (enabled && token == generation) { recordEvent("Arka plan kontrol soketi kapandı: $code"); failed(token) } } }
             override fun onClosing(ws: WebSocket, code: Int, reason: String) { ws.close(code,null) }
         })
     }

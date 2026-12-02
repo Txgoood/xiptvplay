@@ -14,7 +14,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
-    private val client = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).pingInterval(20, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).connectTimeout(5, TimeUnit.SECONDS).pingInterval(20, TimeUnit.SECONDS).build()
     @Volatile private var control: WebSocket? = null
     @Volatile private var pointer: WebSocket? = null
     @Volatile private var generation = 0
@@ -232,7 +232,8 @@ class MainActivity : Activity() {
         autoPreferenceSync = false
     }
     private fun armForExplicitLaunch() {
-        autoArmed = autoPreference() && paired && pointerReady && KeyProbeService.connected && boxApp.isNotBlank() && RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)
+        autoArmed = autoPreference() && paired && pointerReady && KeyProbeService.connected && BackgroundRouteSafety.validBox(boxApp) && RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)
+        connectionEvent("Kumanda hazırlığı: etkin=$autoArmed; tercih=${autoPreference()}; kaynak=${foregroundApp}; HDMI=$boxApp")
     }
     private val requestUris = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val deniedUris = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
@@ -339,6 +340,7 @@ class MainActivity : Activity() {
                     }
                     KeyProbeService.onExit = { reason -> runOnUiThread {
                         lastRouteExit = reason
+                        connectionEvent("Kumanda yönlendirme çıkışı: $reason")
                         stopAuto(); routeKeys = false; physicalMode.isChecked = false
                         if (reason == "HOME" || reason == "Uzun Geri basışı") returnToBox()
                         else report("Google TV tuş modu geri yüklendi: $reason")
@@ -903,8 +905,13 @@ class MainActivity : Activity() {
         pointer?.cancel(); pointer = null; control?.cancel(); control = null
         report("LG bağlantısı kesildi.")
     }
+    private fun connectionEvent(message: String) {
+        preferences.edit().putString("last_connection_event", message + " / " + java.util.Date()).apply()
+        android.util.Log.i("XIPTVRemote",message)
+    }
     private fun recover(token: Int, reason: String) = runOnUiThread {
         if (isDestroyed || isFinishing || stopped || token != generation || retryTask != null) return@runOnUiThread
+        connectionEvent("Ön plan bağlantı kaybı: $activeIp; $reason; deneme=$retryCount")
         cancelConnectionTimeout()
         clearCatalog()
         stopAuto()
@@ -1052,8 +1059,8 @@ class MainActivity : Activity() {
                         if (pointer != null) return
                         pointer = client.newWebSocket(Request.Builder().url(url).build(),object: WebSocketListener() {
                             override fun onOpen(webSocket: WebSocket,response: Response) { if(token == generation) { pointerReady = true; runOnUiThread { if(token == generation) { cancelConnectionTimeout(); retryCount = 0; recoveryCandidates = emptyList(); report(if (trustedOld != null) "Kayıtlı LG izniyle yeni IP bağlantısı hazır" else "LG kumanda bağlantısı hazır"); restoreIdentitySettings(); learnIdentity(ip,token); trustedMoveTried = false; suggestAddressMigration() } } } else webSocket.cancel() }
-                            override fun onFailure(webSocket: WebSocket,t: Throwable,response: Response?) { recover(token, "Kumanda bağlantısı koptu") }
-                            override fun onClosed(webSocket: WebSocket,code: Int,reason: String) { recover(token, "Kumanda bağlantısı kapandı") }
+                            override fun onFailure(webSocket: WebSocket,t: Throwable,response: Response?) { recover(token, "Kumanda soketi: ${t.javaClass.simpleName}; HTTP=${response?.code ?: "-"}") }
+                            override fun onClosed(webSocket: WebSocket,code: Int,reason: String) { recover(token, "Kumanda soketi kapandı: $code") }
                             override fun onClosing(webSocket: WebSocket,code: Int,reason: String) { webSocket.close(code, null) }
                         })
                     } else if (payload.has("devices") || payload.has("launchPoints") || payload.has("apps")) {
@@ -1071,8 +1078,8 @@ class MainActivity : Activity() {
                     }
                 } catch(e: Exception) { report("Yanıt hatası: ${e.message}") }
             }
-            override fun onFailure(ws: WebSocket,t: Throwable,response: Response?) { recover(token, "LG bağlantısı koptu") }
-            override fun onClosed(ws: WebSocket,code: Int,reason: String) { recover(token, "LG bağlantısı kapandı") }
+            override fun onFailure(ws: WebSocket,t: Throwable,response: Response?) { recover(token, "LG kontrol soketi: ${t.javaClass.simpleName}; HTTP=${response?.code ?: "-"}") }
+            override fun onClosed(ws: WebSocket,code: Int,reason: String) { recover(token, "LG kontrol soketi kapandı: $code") }
             override fun onClosing(ws: WebSocket,code: Int,reason: String) { ws.close(code, null) }
         })
     }
@@ -1148,6 +1155,7 @@ class MainActivity : Activity() {
             "Arka plan bağlantısı: " + KeyProbeService.standbyStatus(),
             "Kalıcı LG ağ kimliği: " + if (preferences.contains("tv_identity_$activeIp")) "öğrenildi" else "henüz öğrenilmedi",
             "Son arka plan kaydı: " + preferences.getString("standby_last_event","yok"),
+            "Son bağlantı olayı: " + preferences.getString("last_connection_event","yok"),
             "Erişilebilirlik: " + if (KeyProbeService.connected) "etkin" else "etkin değil",
             "LG tuş modu: " + if (KeyProbeService.router != null) "etkin" else "kapalı",
             "Hızlı ayar kumandası: " + if (settingsRouteValid()) "geçici etkin" else "kapalı",
@@ -1266,6 +1274,7 @@ class MainActivity : Activity() {
             }
             if (autoArmed && !RouteSafety.freshSource(android.os.SystemClock.elapsedRealtime(), lastForegroundAt)) {
                 lastRouteExit = "LG kaynak bilgisi zaman aşımı"
+                connectionEvent(lastRouteExit)
                 stopAuto()
                 physicalMode.isChecked = false
             }
@@ -1575,7 +1584,7 @@ class MainActivity : Activity() {
     }
     private fun launchTarget(uri: String, payload: JSONObject) {
         handoffTestUntil = 0L
-        if (!paired) { report("Önce LG TV ile eşleştirin."); return }
+        if (!paired || !pointerReady) { report("LG kontrol ve kumanda bağlantısı hazırlanıyor. Bağlantı hazır olduğunda tekrar deneyin."); return }
         cancelNumber()
         clearHdmiReturn()
         armForExplicitLaunch()
