@@ -45,7 +45,7 @@ class KeyProbeService : AccessibilityService() {
         // Android's background launcher is not evidence of an LG source change.
         // Explicit HOME, long BACK and fresh LG source checks govern routing.
     }
-    override fun onInterrupt() { onHdmiHome = null; exitRoute("Erişilebilirlik kesintisi") }
+    override fun onInterrupt() { onHdmiHome = null; exitRoute("Erişilebilirlik kesintisi"); if (::standby.isInitialized) { standby.stop(); updateStandby() } }
     override fun onDestroy() { onHdmiHome = null; if (::standby.isInitialized) standby.dispose(); if (instance === this) instance = null; connected = false; exitRoute("Erişilebilirlik servisi kapandı"); consumed.clear(); super.onDestroy() }
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode

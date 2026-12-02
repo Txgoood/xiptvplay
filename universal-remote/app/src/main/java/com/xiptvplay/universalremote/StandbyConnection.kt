@@ -40,13 +40,17 @@ internal class StandbyConnection(context: Context) {
         override fun run() {
             if (!enabled || !controlReady) return
             val now = android.os.SystemClock.elapsedRealtime()
-            if (routed && !BackgroundRouteSafety.sameSource(source, routedSource, box, now, sourceAt)) revoke()
-            if (grant != null && now > grantUntil) revoke()
+            if (routed && !BackgroundRouteSafety.sameSource(source, routedSource, box, now, sourceAt)) {
+                recordEvent("Kaynak doğrulaması eskidi; kumanda serbest bırakıldı"); revoke()
+            }
+            if (grant != null && !BackgroundRouteSafety.grantFresh(now, grantUntil)) { recordEvent("Kumanda devri zaman aşımı"); revoke() }
             if (routed || grant != null) {
                 if (pollId == null || now - pollAt >= 6000L) {
                     val id = "standby-source-" + java.util.UUID.randomUUID()
                     pollId = id; pollAt = now
-                    send("com.webos.applicationManager/getForegroundAppInfo", id)
+                    if (!send("com.webos.applicationManager/getForegroundAppInfo", id)) {
+                        recordEvent("Kaynak sorgusu gönderilemedi"); revoke(); return
+                    }
                 }
                 handler.postDelayed(this, 2000L)
             }
@@ -64,7 +68,7 @@ internal class StandbyConnection(context: Context) {
     }
     private fun maybeRoute() {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (routed || !pointerReady || grant != source || now > grantUntil ||
+        if (routed || !pointerReady || grant != source || !BackgroundRouteSafety.grantFresh(now, grantUntil) ||
             !BackgroundRouteSafety.valid(source, box, now, sourceAt)) return
         grant = null; routed = true; routedSource = source
         status = "Arka plan kumandası etkin: $source"
@@ -145,21 +149,27 @@ internal class StandbyConnection(context: Context) {
                         controlReady = true
                         status = "LG eşleştirmesi hazır"
                         attempt = 0
-                        if (grant != null && BackgroundRouteSafety.validBox(box)) {
-                            send("com.webos.service.networkinput/getPointerInputSocket", "standby-pointer")
-                            handler.removeCallbacks(poll); handler.post(poll)
+                        if (grant != null) {
+                            if (!BackgroundRouteSafety.validBox(box) || !BackgroundRouteSafety.grantFresh(android.os.SystemClock.elapsedRealtime(), grantUntil) ||
+                                !send("com.webos.service.networkinput/getPointerInputSocket", "standby-pointer")) {
+                                recordEvent("Kumanda devri hazırlığı başarısız"); revoke()
+                            } else {
+                                handler.removeCallbacks(poll); handler.post(poll)
+                            }
                         }
                     } else if (msg.optString("type") == "error" || msg.optJSONObject("payload")?.optString("pairingType") == "PROMPT") {
                         if (!registered) { stop(); status = "eşleştirme onayı gerekli" } else revoke()
                     } else if (registered) {
                         val payload = msg.optJSONObject("payload") ?: JSONObject()
                         val id = msg.optString("id")
-                        if (id == pollId) {
+                        if (pollId != null && id == pollId) {
                             pollId = null
                             source = payload.optString("appId")
                             sourceAt = android.os.SystemClock.elapsedRealtime()
                             if (!BackgroundRouteSafety.valid(source, box, sourceAt, sourceAt) ||
-                                (grant != null && grant != source) || (routed && source != routedSource)) revoke()
+                                (grant != null && grant != source) || (routed && source != routedSource)) {
+                                recordEvent("LG kaynağı değişti veya doğrulanamadı; kumanda serbest bırakıldı"); revoke()
+                            }
                             else maybeRoute()
                         } else if (id == "standby-pointer" && grant != null) {
                             val url = payload.optString("socketPath")
@@ -172,7 +182,7 @@ internal class StandbyConnection(context: Context) {
                                         pointerReady = true; maybeRoute()
                                     }
                                 }
-                                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { handler.post { if (token == generation && pointer === webSocket) revoke() } }
+                                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { handler.post { if (token == generation && pointer === webSocket) { recordEvent("Kumanda soketi bağlantısı kesildi"); revoke() } } }
                                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { handler.post { if (token == generation && pointer === webSocket) revoke() } }
                                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }
                             })
