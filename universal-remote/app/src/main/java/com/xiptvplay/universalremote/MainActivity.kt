@@ -372,6 +372,7 @@ class MainActivity : Activity() {
         content.addView(channelKeyOption)
         createPage("Bağlantı tanılama")
         button("Arka plan kumanda devri testi") { startHandoffTest() }
+        button("IP kayıt taşıma simülasyonu (ayarları değiştirmez)") { testAddressMigration() }
         diagnosticLabel = TextView(this).apply { textSize = 19f; setTextColor(0xFFF3F7FF.toInt()) }
         content.addView(diagnosticLabel)
         button("Durumu yenile") { refreshDiagnostics() }
@@ -746,6 +747,29 @@ class MainActivity : Activity() {
         if (currentPage == "Sayısal kumanda") showPage("Uydu ve kanallar")
         else if (currentPage.isNotBlank()) showDashboard() else super.onBackPressed()
     }
+    private fun testAddressMigration() {
+        val old = "192.168.250.12"
+        val dest = "192.168.250.15"
+        val sample = mapOf("favorites_$old" to "sample-favorites", "recent_targets_$old" to "sample-history",
+            "recent_targets_$dest" to "existing-history", "input_label_${old}_HDMI_1" to "PS5",
+            "key_$old" to "synthetic-key", "auto_route_$old" to true, "box_app_$old" to "synthetic-hdmi")
+        val plan = AddressMigration.plan(sample,old,dest)
+        val expected = mapOf("favorites_$dest" to "sample-favorites", "input_label_${dest}_HDMI_1" to "PS5")
+        val simulated = sample + plan.copies
+        val checks = listOf(
+            "Eski adres bulundu" to (AddressMigration.sources(sample.keys,dest) == listOf(old)),
+            "Favoriler ve HDMI isimleri kopyalandı" to (plan.copies == expected),
+            "Yeni adres geçmişi korundu" to (plan.preserved == 1 && simulated["recent_targets_$dest"] == "existing-history"),
+            "Eski kayıtlar korundu" to sample.all { (key,value) -> simulated[key] == value },
+            "Güvenlik kayıtları taşınmadı" to listOf("key_","auto_route_","box_app_").none { simulated.containsKey(it + dest) },
+            "Tekrar taşıma mevcut kayıtları değiştirmedi" to AddressMigration.plan(simulated,old,dest).copies.isEmpty(),
+            "Geçersiz adresler reddedildi" to (AddressMigration.plan(sample,old,"8.8.8.8").copies.isEmpty() && AddressMigration.plan(sample,old,old).copies.isEmpty())
+        )
+        val passed = checks.count { it.second }
+        android.app.AlertDialog.Builder(this).setTitle("IP taşıma simülasyonu: $passed/${checks.size}")
+            .setMessage(checks.joinToString("\n") { (name,ok) -> (if(ok) "✓ " else "✗ ") + name } + "\n\nYalnızca örnek veriler kullanıldı. Ağ ve kullanıcı kayıtları değiştirilmedi.")
+            .setPositiveButton("Kapat",null).show()
+    }
     private fun addressMigrationDialog() {
         if (!paired || !pointerReady || activeIp.isBlank()) {
             android.app.AlertDialog.Builder(this).setTitle("LG adresi değişti")
@@ -763,17 +787,22 @@ class MainActivity : Activity() {
             .setItems(oldIps.toTypedArray()) { _, index ->
                 val old = oldIps[index]
                 if (!paired || !pointerReady || token != generation || activeIp != destination) return@setItems
+                val preview = AddressMigration.plan(preferences.all,old,destination)
                 android.app.AlertDialog.Builder(this).setTitle("Kayıtları taşı")
-                    .setMessage("$old → $destination\nBu iki adresin aynı televizyona ait olduğunu doğrulayın. Yalnızca favoriler, geçmiş ve HDMI özel isimleri kopyalanır. Mevcut yeni adres kayıtları ve eski kayıtlar korunur. Otomatik kumanda ve HDMI dönüşü yeniden doğrulanmalıdır.")
+                    .setMessage("$old → $destination\nBu iki adresin aynı televizyona ait olduğunu doğrulayın. Yalnızca favoriler, geçmiş ve HDMI özel isimleri kopyalanır. Mevcut yeni adres kayıtları ve eski kayıtlar korunur. Otomatik kumanda ve HDMI dönüşü yeniden doğrulanmalıdır.\n\nKopyalanacak kayıt grubu: ${preview.copies.size}\nKorunacak mevcut kayıt grubu: ${preview.preserved}")
                     .setPositiveButton("Aynı TV, kayıtları kopyala") { _, _ ->
                         if (paired && pointerReady && token == generation && activeIp == destination) {
                             val values = preferences.all
-                            val copies = AddressMigration.copies(values,old,destination)
-                            val editor = preferences.edit()
-                            copies.forEach { (key,value) -> editor.putString(key,value) }
-                            editor.apply()
-                            renderFavorites(); refreshQuickFavorites(); renderInputs()
-                            report("${copies.size} kayıt taşındı. Mevcut kayıtlar değiştirilmedi.")
+                            val plan = AddressMigration.plan(values,old,destination)
+                            if (plan != preview) {
+                                report("Kayıtlar değişti. Taşıma önizlemesini yeniden açın.")
+                            } else {
+                                val editor = preferences.edit()
+                                plan.copies.forEach { (key,value) -> editor.putString(key,value) }
+                                editor.apply()
+                                renderFavorites(); refreshQuickFavorites(); renderInputs()
+                                report("${plan.copies.size} kayıt grubu kopyalandı; ${plan.preserved} mevcut grup korundu. Eski kayıtlar silinmedi.")
+                            }
                         }
                     }.setNegativeButton("İptal",null).show()
             }.setNegativeButton("İptal",null).show()

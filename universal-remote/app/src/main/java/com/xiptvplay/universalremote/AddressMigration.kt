@@ -13,8 +13,11 @@ internal object AddressMigration {
             }
         }.filter { it != destination && LocalNetworkPolicy.privateIpv4(it) }.distinct().sorted()
 
-    fun copies(values: Map<String,*>, old: String, destination: String): Map<String,String> {
-        if (old == destination || !LocalNetworkPolicy.privateIpv4(old) || !LocalNetworkPolicy.privateIpv4(destination)) return emptyMap()
+    data class Plan(val copies: Map<String,String>, val preserved: Int)
+    fun copies(values: Map<String,*>, old: String, destination: String): Map<String,String> = plan(values,old,destination).copies
+    fun plan(values: Map<String,*>, old: String, destination: String): Plan {
+        if (old == destination || !LocalNetworkPolicy.privateIpv4(old) || !LocalNetworkPolicy.privateIpv4(destination)) return Plan(emptyMap(),0)
+        var preserved = 0
         val result = linkedMapOf<String,String>()
         for ((key,value) in values) {
             if (value !is String) continue
@@ -24,8 +27,8 @@ internal object AddressMigration {
                 key.startsWith(ALIAS + old + "_") -> ALIAS + destination + key.removePrefix(ALIAS + old)
                 else -> continue
             }
-            if (!values.containsKey(target)) result[target] = value
+            if (!values.containsKey(target)) result[target] = value else preserved++
         }
-        return result
+        return Plan(result,preserved)
     }
 }
