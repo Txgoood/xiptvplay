@@ -16,4 +16,19 @@ class AddressMigrationTest {
         assertTrue(AddressMigration.copies(entries,old,old).isEmpty())
         assertTrue(AddressMigration.copies(entries,old,"8.8.8.8").isEmpty())
     }
+    @Test fun mergesEmptyAndExistingFavoritesWithoutDuplicates() {
+        val old = "192.168.3.12"; val dest = "192.168.3.19"
+        val a = """{"kind":"channelNumber","id":"66","title":"old"}"""
+        val b = """{"kind":"channelNumber","id":"66","title":"new"}"""
+        val c = """{"kind":"channelNumber","id":"24","title":"other"}"""
+        val entries = mapOf("favorites_$old" to "[$a,$c]", "favorites_$dest" to "[$b]")
+        val merged = org.json.JSONArray(AddressMigration.copies(entries,old,dest).getValue("favorites_$dest"))
+        assertEquals(2,merged.length())
+        assertEquals("new",merged.getJSONObject(0).getString("title"))
+        assertEquals("24",merged.getJSONObject(1).getString("id"))
+        val empty = entries + ("favorites_$dest" to "[]")
+        assertEquals(2,org.json.JSONArray(AddressMigration.copies(empty,old,dest).getValue("favorites_$dest")).length())
+        assertTrue(AddressMigration.copies(entries + AddressMigration.copies(entries,old,dest),old,dest).isEmpty())
+        assertTrue(AddressMigration.copies(entries + ("favorites_$dest" to "invalid"),old,dest).isEmpty())
+    }
 }

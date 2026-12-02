@@ -15,8 +15,8 @@ android {
   minSdk = 23
   targetSdk = 35
   versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 1
-  versionName = "1.0.0-rc2"
+  versionName = "1.0.0-rc3"
  }
 }
 kotlin { jvmToolchain(17) }
-dependencies { implementation("com.squareup.okhttp3:okhttp:4.12.0"); testImplementation("junit:junit:4.13.2") }
+dependencies { implementation("com.squareup.okhttp3:okhttp:4.12.0"); testImplementation("junit:junit:4.13.2"); testImplementation("org.json:json:20240303") }

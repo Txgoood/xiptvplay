@@ -750,17 +750,17 @@ class MainActivity : Activity() {
     private fun testAddressMigration() {
         val old = "192.168.250.12"
         val dest = "192.168.250.15"
-        val sample = mapOf("favorites_$old" to "sample-favorites", "recent_targets_$old" to "sample-history",
+        val sample = mapOf("favorites_$old" to "[{\"kind\":\"channelNumber\",\"id\":\"66\",\"title\":\"Kanal 66\"}]", "favorites_$dest" to "[]", "recent_targets_$old" to "sample-history",
             "recent_targets_$dest" to "existing-history", "input_label_${old}_HDMI_1" to "PS5",
             "key_$old" to "synthetic-key", "auto_route_$old" to true, "box_app_$old" to "synthetic-hdmi")
         val plan = AddressMigration.plan(sample,old,dest)
-        val expected = mapOf("favorites_$dest" to "sample-favorites", "input_label_${dest}_HDMI_1" to "PS5")
+        val expected = mapOf("favorites_$dest" to sample.getValue("favorites_$old").toString(), "input_label_${dest}_HDMI_1" to "PS5")
         val simulated = sample + plan.copies
         val checks = listOf(
             "Eski adres bulundu" to (AddressMigration.sources(sample.keys,dest) == listOf(old)),
             "Favoriler ve HDMI isimleri kopyalandı" to (plan.copies == expected),
-            "Yeni adres geçmişi korundu" to (plan.preserved == 1 && simulated["recent_targets_$dest"] == "existing-history"),
-            "Eski kayıtlar korundu" to sample.all { (key,value) -> simulated[key] == value },
+            "Yeni adres geçmişi korundu" to (plan.preserved == 2 && simulated["recent_targets_$dest"] == "existing-history"),
+            "Eski kayıtlar korundu" to sample.filterKeys { it != "favorites_$dest" }.all { (key,value) -> simulated[key] == value },
             "Güvenlik kayıtları taşınmadı" to listOf("key_","auto_route_","box_app_").none { simulated.containsKey(it + dest) },
             "Tekrar taşıma mevcut kayıtları değiştirmedi" to AddressMigration.plan(simulated,old,dest).copies.isEmpty(),
             "Geçersiz adresler reddedildi" to (AddressMigration.plan(sample,old,"8.8.8.8").copies.isEmpty() && AddressMigration.plan(sample,old,old).copies.isEmpty())
@@ -769,6 +769,30 @@ class MainActivity : Activity() {
         android.app.AlertDialog.Builder(this).setTitle("IP taşıma simülasyonu: $passed/${checks.size}")
             .setMessage(checks.joinToString("\n") { (name,ok) -> (if(ok) "✓ " else "✗ ") + name } + "\n\nYalnızca örnek veriler kullanıldı. Ağ ve kullanıcı kayıtları değiştirilmedi.")
             .setPositiveButton("Kapat",null).show()
+    }
+    private var migrationPromptGeneration = -1
+    private fun suggestAddressMigration() {
+        if (!paired || !pointerReady || isFinishing || isDestroyed || migrationPromptGeneration == generation) return
+        val destination = activeIp
+        val token = generation
+        val oldIps = AddressMigration.sources(preferences.all.keys,destination)
+            .filter { AddressMigration.plan(preferences.all,it,destination).copies.isNotEmpty() }
+        if (oldIps.isEmpty()) return
+        // Never infer TV identity from IP alone. Ask before moving any data.
+        val marker = "migration_prompt_$destination"
+        if (preferences.getBoolean(marker,false)) return
+        migrationPromptGeneration = token
+        android.app.AlertDialog.Builder(this).setTitle("LG adresi değişti mi?")
+            .setMessage("Bu adres: $destination\nEski kayıt bulunan adresler: " + oldIps.joinToString(", ") +
+                "\nAynı televizyon ise favorileri, geçmişi ve HDMI isimlerini taşıyabilirsiniz. Eşleştirme anahtarları ve kumanda yetkileri taşınmaz.")
+            .setPositiveButton("Aynı TV, kayıtları taşı") { _, _ ->
+                if (paired && pointerReady && token == generation && activeIp == destination) {
+                    preferences.edit().putBoolean(marker,true).apply()
+                    addressMigrationDialog()
+                }
+            }.setNegativeButton("Farklı TV / taşıma yapma") { _, _ ->
+                if (token == generation && activeIp == destination) preferences.edit().putBoolean(marker,true).apply()
+            }.show()
     }
     private fun addressMigrationDialog() {
         if (!paired || !pointerReady || activeIp.isBlank()) {
@@ -789,7 +813,7 @@ class MainActivity : Activity() {
                 if (!paired || !pointerReady || token != generation || activeIp != destination) return@setItems
                 val preview = AddressMigration.plan(preferences.all,old,destination)
                 android.app.AlertDialog.Builder(this).setTitle("Kayıtları taşı")
-                    .setMessage("$old → $destination\nBu iki adresin aynı televizyona ait olduğunu doğrulayın. Yalnızca favoriler, geçmiş ve HDMI özel isimleri kopyalanır. Mevcut yeni adres kayıtları ve eski kayıtlar korunur. Otomatik kumanda ve HDMI dönüşü yeniden doğrulanmalıdır.\n\nKopyalanacak kayıt grubu: ${preview.copies.size}\nKorunacak mevcut kayıt grubu: ${preview.preserved}")
+                    .setMessage("$old → $destination\nBu iki adresin aynı televizyona ait olduğunu doğrulayın. Yalnızca favoriler, geçmiş ve HDMI özel isimleri kopyalanır. Mevcut favoriler ve geçmiş öncelikli birleştirilir (100 favori / 10 geçmiş sınırı); mevcut HDMI isimleri ve eski kayıtlar korunur. Otomatik kumanda ve HDMI dönüşü yeniden doğrulanmalıdır.\n\nKopyalanacak kayıt grubu: ${preview.copies.size}\nKorunacak mevcut kayıt grubu: ${preview.preserved}")
                     .setPositiveButton("Aynı TV, kayıtları kopyala") { _, _ ->
                         if (paired && pointerReady && token == generation && activeIp == destination) {
                             val values = preferences.all
@@ -947,7 +971,7 @@ class MainActivity : Activity() {
                         if (parsed == null || parsed.host != ip || parsed.port !in listOf(3000,3001)) { recover(token, "Beklenmeyen kumanda adresi"); return }
                         if (pointer != null) return
                         pointer = client.newWebSocket(Request.Builder().url(url).build(),object: WebSocketListener() {
-                            override fun onOpen(webSocket: WebSocket,response: Response) { if(token == generation) { pointerReady = true; runOnUiThread { if(token == generation) { cancelConnectionTimeout(); retryCount = 0; recoveryCandidates = emptyList(); report("LG kumanda bağlantısı hazır") } } } else webSocket.cancel() }
+                            override fun onOpen(webSocket: WebSocket,response: Response) { if(token == generation) { pointerReady = true; runOnUiThread { if(token == generation) { cancelConnectionTimeout(); retryCount = 0; recoveryCandidates = emptyList(); report("LG kumanda bağlantısı hazır"); suggestAddressMigration() } } } else webSocket.cancel() }
                             override fun onFailure(webSocket: WebSocket,t: Throwable,response: Response?) { recover(token, "Kumanda bağlantısı koptu") }
                             override fun onClosed(webSocket: WebSocket,code: Int,reason: String) { recover(token, "Kumanda bağlantısı kapandı") }
                             override fun onClosing(webSocket: WebSocket,code: Int,reason: String) { webSocket.close(code, null) }
