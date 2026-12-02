@@ -33,7 +33,12 @@ internal class StandbyConnection(context: Context) {
                 scanRunning = false
                 if (!enabled || token != generation || !controlReady || prefs.getString("host","") != ip) return@post
                 val id = result.identities[ip] ?: return@post
-                if (result.identities.values.count { it == id } == 1) prefs.edit().putString("tv_identity_$ip",id).apply()
+                if (result.identities.values.count { it == id } == 1) {
+                    prefs.edit().putString("tv_identity_$ip",id).apply()
+                    val editor = prefs.edit()
+                    TrustedSettings.snapshot(prefs.all,ip).forEach { (k,v) -> if (v is String) editor.putString(k,v) }
+                    editor.apply()
+                }
             }
         }
     }
@@ -62,7 +67,7 @@ internal class StandbyConnection(context: Context) {
         }
     }
     private val handler = Handler(Looper.getMainLooper())
-    private val client = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).pingInterval(25, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).connectTimeout(4, TimeUnit.SECONDS).pingInterval(8, TimeUnit.SECONDS).build()
     private var socket: WebSocket? = null
     private var enabled = false
     var status = "kapalı"
@@ -213,6 +218,16 @@ internal class StandbyConnection(context: Context) {
                             box = prefs.getString("box_app_$ip","") ?: ""
                             recordEvent("Arka planda kayıtlı izinle IP geçişi: $old → $ip")
                         }
+                        val values = prefs.all
+                        val editor = prefs.edit()
+                        TrustedSettings.restore(values,ip,values["tv_identity_$ip"] as? String).forEach { (k,v) ->
+                            when(v) { is String -> editor.putString(k,v); is Boolean -> editor.putBoolean(k,v) }
+                        }
+                        editor.apply()
+                        box = prefs.getString("box_app_$ip","") ?: ""
+                        val profileEditor = prefs.edit()
+                        TrustedSettings.snapshot(prefs.all,ip).forEach { (k,v) -> if (v is String) profileEditor.putString(k,v) }
+                        profileEditor.apply()
                         controlReady = true
                         status = "LG eşleştirmesi hazır"
                         attempt = 0

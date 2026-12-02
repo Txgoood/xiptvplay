@@ -1,5 +1,5 @@
 name: Build Universal Remote APK
-run-name: 'Build #${{ github.run_number }} - v1.0.0-rc5 - Sessiz-Otomatik-IP'
+run-name: 'Build #${{ github.run_number }} - v1.0.0-rc6 - Kalici-Kumanda-Hiz'
 on:
   push:
     branches: [feat/universal-remote]
@@ -102,13 +102,13 @@ jobs:
           test -s "$apk"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee /tmp/remote-badging.txt
-          grep -Fq "package: name='com.xiptvplay.universalremote' versionCode='${GITHUB_RUN_NUMBER}' versionName='1.0.0-rc5'" /tmp/remote-badging.txt
+          grep -Fq "package: name='com.xiptvplay.universalremote' versionCode='${GITHUB_RUN_NUMBER}' versionName='1.0.0-rc6'" /tmp/remote-badging.txt
           mkdir -p dist
-          cp "$apk" "dist/XIPTV-Universal-Remote-v1.0.0-rc5-build-${GITHUB_RUN_NUMBER}-Sessiz-Otomatik-IP-${SIGNING_MODE}.apk"
+          cp "$apk" "dist/XIPTV-Universal-Remote-v1.0.0-rc6-build-${GITHUB_RUN_NUMBER}-Kalici-Kumanda-Hiz-${SIGNING_MODE}.apk"
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.mode == 'SIGNED'
         with:
-          name: XIPTV-Universal-Remote-v1.0.0-rc5-build-${{ github.run_number }}-Sessiz-Otomatik-IP-${{ steps.signing.outputs.mode }}
+          name: XIPTV-Universal-Remote-v1.0.0-rc6-build-${{ github.run_number }}-Kalici-Kumanda-Hiz-${{ steps.signing.outputs.mode }}
           path: universal-remote/dist/*.apk
           if-no-files-found: error
       - name: Remove signing material

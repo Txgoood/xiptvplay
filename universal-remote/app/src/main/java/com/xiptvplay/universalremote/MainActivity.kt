@@ -208,6 +208,22 @@ class MainActivity : Activity() {
     private var boxApp = ""
     private var autoArmed = false
     private var autoPreferenceSync = false
+    private fun saveIdentitySettings() {
+        if (!paired || !pointerReady || activeIp.isBlank()) return
+        val editor = preferences.edit()
+        TrustedSettings.snapshot(preferences.all,activeIp).forEach { (k,v) -> if (v is String) editor.putString(k,v) }
+        editor.apply()
+    }
+    private fun restoreIdentitySettings() {
+        val values = preferences.all
+        val settings = TrustedSettings.restore(values,activeIp,values["tv_identity_$activeIp"] as? String)
+        val editor = preferences.edit()
+        settings.forEach { (k,v) -> when(v) { is String -> editor.putString(k,v); is Boolean -> editor.putBoolean(k,v) } }
+        editor.apply()
+        boxApp = preferences.getString("box_app_$activeIp","") ?: ""
+        syncAutoPreference()
+        saveIdentitySettings()
+    }
     private fun autoPreference() = activeIp.isNotBlank() && preferences.getBoolean("auto_route_$activeIp", false)
     private fun syncAutoPreference() {
         if (!::autoMode.isInitialized) return
@@ -342,6 +358,7 @@ class MainActivity : Activity() {
             } else {
                 boxApp = foregroundApp
                 preferences.edit().putString("box_app_$activeIp", boxApp).apply()
+                saveIdentitySettings()
                 report("TV Box girişi kaydedildi: $boxApp")
             }
         }
@@ -354,6 +371,7 @@ class MainActivity : Activity() {
                         report("Önce bağlantı, erişilebilirlik ve TV Box HDMI öğrenme gerekli.")
                     } else {
                         if (activeIp.isNotBlank()) preferences.edit().putBoolean("auto_route_$activeIp", enabled).apply()
+                        saveIdentitySettings()
                         if (!enabled) { stopAuto(); physicalMode.isChecked = false }
                         refreshDiagnostics()
                     }
@@ -388,7 +406,7 @@ class MainActivity : Activity() {
         button("Erişilebilirlik ayarlarını aç") {
             startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        button("LG tuş yönlendirmesini durdur") { if (activeIp.isNotBlank()) preferences.edit().putBoolean("auto_route_$activeIp", false).apply(); stopAuto(); physicalMode.isChecked = false; KeyProbeService.clearRoute(); refreshDiagnostics() }
+        button("LG tuş yönlendirmesini durdur") { if (activeIp.isNotBlank()) preferences.edit().putBoolean("auto_route_$activeIp", false).apply(); saveIdentitySettings(); stopAuto(); physicalMode.isChecked = false; KeyProbeService.clearRoute(); refreshDiagnostics() }
         createPage("Favoriler")
         favoritesPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(favoritesPanel)
@@ -873,7 +891,7 @@ class MainActivity : Activity() {
         openConnection(ip)
     }
     private fun disconnect() {
-        if (activeIp.isNotBlank()) preferences.edit().putBoolean("auto_route_$activeIp", false).apply()
+        if (activeIp.isNotBlank()) preferences.edit().putBoolean("auto_route_$activeIp", false).apply(); saveIdentitySettings()
         preferences.edit().putBoolean("standby_enabled", false).apply()
         KeyProbeService.refreshStandby()
         clearCatalog()
@@ -917,6 +935,7 @@ class MainActivity : Activity() {
                 val identity = result.identities[ip] ?: return@runOnUiThread
                 if (result.identities.values.count { it == identity } != 1) return@runOnUiThread
                 preferences.edit().putString("tv_identity_$ip",identity).apply()
+                restoreIdentitySettings()
                 refreshDiagnostics()
             }
         }
@@ -1032,7 +1051,7 @@ class MainActivity : Activity() {
                         if (parsed == null || parsed.host != ip || parsed.port !in listOf(3000,3001)) { recover(token, "Beklenmeyen kumanda adresi"); return }
                         if (pointer != null) return
                         pointer = client.newWebSocket(Request.Builder().url(url).build(),object: WebSocketListener() {
-                            override fun onOpen(webSocket: WebSocket,response: Response) { if(token == generation) { pointerReady = true; runOnUiThread { if(token == generation) { cancelConnectionTimeout(); retryCount = 0; recoveryCandidates = emptyList(); report(if (trustedOld != null) "Kayıtlı LG izniyle yeni IP bağlantısı hazır" else "LG kumanda bağlantısı hazır"); learnIdentity(ip,token); suggestAddressMigration() } } } else webSocket.cancel() }
+                            override fun onOpen(webSocket: WebSocket,response: Response) { if(token == generation) { pointerReady = true; runOnUiThread { if(token == generation) { cancelConnectionTimeout(); retryCount = 0; recoveryCandidates = emptyList(); report(if (trustedOld != null) "Kayıtlı LG izniyle yeni IP bağlantısı hazır" else "LG kumanda bağlantısı hazır"); restoreIdentitySettings(); learnIdentity(ip,token); trustedMoveTried = false; suggestAddressMigration() } } } else webSocket.cancel() }
                             override fun onFailure(webSocket: WebSocket,t: Throwable,response: Response?) { recover(token, "Kumanda bağlantısı koptu") }
                             override fun onClosed(webSocket: WebSocket,code: Int,reason: String) { recover(token, "Kumanda bağlantısı kapandı") }
                             override fun onClosing(webSocket: WebSocket,code: Int,reason: String) { webSocket.close(code, null) }
@@ -1097,6 +1116,7 @@ class MainActivity : Activity() {
                             boxApp = candidate
                             preferences.edit().putString("box_app_$activeIp", candidate).apply()
                             autoMode.isChecked = true
+                            saveIdentitySettings()
                             refreshDiagnostics()
                         }
                     }.setNegativeButton("İptal", null).show()

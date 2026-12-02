@@ -9,5 +9,5 @@ internal object LocalNetworkPolicy {
         return p.all { it in 0..255 } && (p[0] == 10 || p[0] == 192 && p[1] == 168 || p[0] == 172 && p[1] in 16..31)
     }
     fun shouldScan(attempt: Int, now: Long, last: Long): Boolean =
-        attempt >= 3 && now >= last && now - last >= SCAN_INTERVAL_MS
+        attempt >= 1 && now >= last && now - last >= (if (attempt <= 3) 15000L else SCAN_INTERVAL_MS)
 }
