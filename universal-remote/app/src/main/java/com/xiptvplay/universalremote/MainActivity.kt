@@ -105,6 +105,7 @@ class MainActivity : Activity() {
             if (index + 1 < keys.size) handler.postDelayed({ sendAt(index + 1) }, ChannelNumber.delayAfter(keys[index], keys[index+1]))
             else {
                 if (lastNumberRequested != number) { previousNumberRequested = lastNumberRequested; lastNumberRequested = number }
+                rememberTarget("channelNumber",number,"Kanal $number")
                 report("Kanal $number tuşları gönderildi. TV ekranından doğrulayın.")
             }
         }
@@ -259,7 +260,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Kesintisiz Kumanda"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Akıllı Kontrol Merkezi"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -575,6 +576,43 @@ class MainActivity : Activity() {
         content.addView(TextView(this).apply { text = name; textSize = 24f; setTextColor(0xFF83E8FF.toInt()) })
     }
     private lateinit var quickFavorites: LinearLayout
+    private fun recentTargets(): List<RecentTarget> {
+        if (activeIp.isBlank()) return emptyList()
+        return try {
+            val items = JSONArray(preferences.getString("recent_targets_$activeIp","[]") ?: "[]")
+            (0 until items.length()).mapNotNull { i ->
+                val item = items.optJSONObject(i) ?: return@mapNotNull null
+                RecentTarget(item.optString("kind"),item.optString("id"),item.optString("title"))
+                    .takeIf { RecentTargets.valid(it) }
+            }.take(10)
+        } catch (_: Exception) { emptyList() }
+    }
+    private fun rememberTarget(kind: String, id: String, title: String) {
+        if (!paired || activeIp.isBlank()) return
+        val updated = RecentTargets.add(recentTargets(),RecentTarget(kind,id,title))
+        val items = JSONArray()
+        updated.forEach { items.put(JSONObject().put("kind",it.kind).put("id",it.id).put("title",it.title)) }
+        preferences.edit().putString("recent_targets_$activeIp",items.toString()).apply()
+    }
+    private fun renderRecentTargets() {
+        if (!paired || activeIp.isBlank()) return
+        val entries = recentTargets()
+        if (entries.isEmpty()) return
+        quickFavorites.addView(TextView(this).apply {
+            text = "Son seçilenler (kanal komutu / doğrulanan HDMI)"; textSize = 20f; setTextColor(0xFF83E8FF.toInt())
+        })
+        val token = generation
+        val ip = activeIp
+        for (group in entries.chunked(3)) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (item in group) row.addView(Button(this).apply {
+                text = if (item.kind == "hdmi") inputTitle(item.id,item.title) else item.title
+                cardStyle(this)
+                setOnClickListener { if (paired && token == generation && activeIp == ip) openFavorite(item.kind,item.id) }
+            },LinearLayout.LayoutParams(0,dp(64),1f).apply { setMargins(dp(4),dp(4),dp(4),dp(4)) })
+            quickFavorites.addView(row)
+        }
+    }
     private fun refreshQuickFavorites() {
         if (!::quickFavorites.isInitialized) return
         quickFavorites.removeAllViews()
@@ -582,7 +620,7 @@ class MainActivity : Activity() {
         val items = favorites()
         val entries = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
             .filter { it.optString("kind") in setOf("channelNumber","channel","hdmi","input") }.take(6)
-        if (entries.isEmpty()) return
+        if (entries.isEmpty()) { renderRecentTargets(); return }
         quickFavorites.addView(TextView(this).apply {
             text = "Hızlı favoriler"; textSize = 20f; setTextColor(0xFF83E8FF.toInt())
         })
@@ -602,6 +640,7 @@ class MainActivity : Activity() {
             }
             quickFavorites.addView(row)
         }
+        renderRecentTargets()
     }
     private fun showDashboard() {
         refreshQuickFavorites()
@@ -940,6 +979,7 @@ class MainActivity : Activity() {
             "Kumanda soketi: " + if (pointerReady) "hazır" else "bağlı değil",
             "Açılışta arka plan hazırlığı: " + if (preferences.getBoolean("standby_enabled", false)) "açık" else "kapalı",
             "Arka plan bağlantısı: " + KeyProbeService.standbyStatus(),
+            "Son arka plan kaydı: " + preferences.getString("standby_last_event","yok"),
             "Erişilebilirlik: " + if (KeyProbeService.connected) "etkin" else "etkin değil",
             "LG tuş modu: " + if (KeyProbeService.router != null) "etkin" else "kapalı",
             "Hızlı ayar kumandası: " + if (settingsRouteValid()) "geçici etkin" else "kapalı",
@@ -988,6 +1028,7 @@ class MainActivity : Activity() {
         val target = hdmiTarget
         if (target != null) {
             if (HdmiRouteSafety.canReturn(app,target,boxApp,now,lastForegroundAt) && (hdmiReturnReady || now <= hdmiDeadline)) {
+                if (!hdmiReturnReady) rememberTarget("hdmi",target,inputTitle(target,target.substringAfterLast('.').uppercase(java.util.Locale.ROOT)))
                 hdmiReturnReady = true
                 KeyProbeService.onHdmiHome = {
                     if (hdmiReturnReady && paired && HdmiRouteSafety.canReturn(foregroundApp,target,boxApp,android.os.SystemClock.elapsedRealtime(),lastForegroundAt)) {
@@ -1410,5 +1451,6 @@ class MainActivity : Activity() {
             paired && pointerReady && preferences.getBoolean("standby_enabled", false) &&
             BackgroundRouteSafety.valid(foregroundApp, boxApp, android.os.SystemClock.elapsedRealtime(), lastForegroundAt))
             foregroundApp else null
+        if (handoff != null) preferences.edit().putString("standby_last_event","Devir istendi: $handoff / " + java.util.Date().toString()).apply()
         KeyProbeService.clearRoute(); KeyProbeService.observer = null; stopped = true; handler.removeCallbacksAndMessages(null); generation++; paired = false; pointerReady = false; pointer?.cancel(); control?.cancel(); discoveryExecutor.shutdownNow(); client.dispatcher.executorService.shutdown(); KeyProbeService.resumeStandby(handoff); super.onDestroy() }
 }

@@ -29,6 +29,13 @@ internal class StandbyConnection(context: Context) {
     private var pollId: String? = null
     private var pollAt = 0L
     private var controlReady = false
+    private fun recordEvent(message: String) {
+        prefs.edit().putString("standby_last_event",message + " / " + java.util.Date().toString()).apply()
+        android.util.Log.i("XIPTVRemote",message)
+    }
+    private val grantTimeout = Runnable {
+        if (grant != null) { recordEvent("Kumanda devri zaman aşımı"); revoke() }
+    }
     private val poll = object : Runnable {
         override fun run() {
             if (!enabled || !controlReady) return
@@ -50,6 +57,7 @@ internal class StandbyConnection(context: Context) {
     private fun revoke() {
         if (routed) KeyProbeService.clearRoute()
         if (routed || grant != null) status = "LG hazır; kumanda devri kapalı"
+        handler.removeCallbacks(grantTimeout)
         routed = false; routedSource = ""; grant = null; sourceAt = 0L; pollId = null
         pointerReady = false; pointer?.cancel(); pointer = null
         handler.removeCallbacks(poll)
@@ -60,7 +68,8 @@ internal class StandbyConnection(context: Context) {
             !BackgroundRouteSafety.valid(source, box, now, sourceAt)) return
         grant = null; routed = true; routedSource = source
         status = "Arka plan kumandası etkin: $source"
-        android.util.Log.i("XIPTVRemote", "Standby route active: $source")
+        handler.removeCallbacks(grantTimeout)
+        recordEvent("Arka plan kumandası etkin: $source")
         KeyProbeService.router = { name ->
             val mapped = if (prefs.getBoolean("channel_keys", false) && source == "com.webos.app.livetv") when(name) {
                 "UP" -> "CHANNELUP"; "DOWN" -> "CHANNELDOWN"; else -> name
@@ -70,7 +79,7 @@ internal class StandbyConnection(context: Context) {
                 ws != null && ws.queueSize() <= 8192L && ws.send(RemotePacket.button(mapped))
         }
         KeyProbeService.onExit = { reason ->
-            android.util.Log.i("XIPTVRemote", "Standby route exit: $reason")
+            recordEvent("Arka plan çıkışı: $reason")
             revoke()
             if ((reason == "HOME" || reason == "Uzun Geri basışı") && BackgroundRouteSafety.validBox(box))
                 send("system.launcher/launch", "standby-return", JSONObject().put("id", box))
@@ -84,6 +93,7 @@ internal class StandbyConnection(context: Context) {
         if (enabled) stop()
         grant = source
         grantUntil = android.os.SystemClock.elapsedRealtime() + 15000L
+        if (source != null) { recordEvent("Arka plan bağlantısı hazırlanıyor"); handler.postDelayed(grantTimeout,15000L) }
         enabled = true
         status = "bağlantı hazırlanıyor"
         attempt = 0
@@ -178,6 +188,7 @@ internal class StandbyConnection(context: Context) {
     private fun failed(token: Int) {
         if (!enabled || token != generation) return
         generation++
+        if (grant != null || routed) recordEvent("Arka plan bağlantısı kesildi; kumanda serbest bırakıldı")
         revoke(); controlReady = false
         socket?.cancel(); socket = null
         attempt = (attempt + 1).coerceAtMost(6)
