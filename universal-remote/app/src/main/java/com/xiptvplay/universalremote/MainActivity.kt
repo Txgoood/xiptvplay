@@ -43,7 +43,7 @@ class MainActivity : Activity() {
     }
     private fun scanLocalTvs(): List<String> {
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-        val lock = wifi?.createMulticastLock("lg-discovery")
+        val lock = try { wifi?.createMulticastLock("lg-discovery") } catch (_: Exception) { null }
         return try {
             // Ethernet discovery should still run if a Wi-Fi multicast lock is unavailable.
             try { lock?.acquire() } catch (_: Exception) { }
@@ -260,7 +260,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Akıllı Kontrol Merkezi"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Güvenli IP Adresi Yönetimi"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -285,6 +285,7 @@ class MainActivity : Activity() {
         }
         content.addView(standby)
         button("Bağlan / Eşleştir") { connect() }
+        button("Yeni IP adresine geç / eski kayıtları taşı") { addressMigrationDialog() }
         button("Bağlantıyı kes") { disconnect() }
         button("LG eşleştirmesini yenile") { resetPairing() }
         button("Otomatik kumanda kurulumunu başlat") { guideAutoSetup() }
@@ -744,6 +745,38 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if (currentPage == "Sayısal kumanda") showPage("Uydu ve kanallar")
         else if (currentPage.isNotBlank()) showDashboard() else super.onBackPressed()
+    }
+    private fun addressMigrationDialog() {
+        if (!paired || !pointerReady || activeIp.isBlank()) {
+            android.app.AlertDialog.Builder(this).setTitle("LG adresi değişti")
+                .setMessage("Önce yeni adresi ağda bulun veya elle girin. LG ekranındaki eşleştirmeyi onaylayın. Ardından bu menüden eski favorileri ve geçmişi taşıyın. Eski eşleştirme anahtarı yeni adrese gönderilmez.")
+                .setPositiveButton("Ağda bul") { _, _ -> discover() }
+                .setNegativeButton("Elle adres gir",null).show()
+            return
+        }
+        val destination = activeIp
+        val token = generation
+        val snapshot = preferences.all
+        val oldIps = AddressMigration.sources(snapshot.keys,destination)
+        if (oldIps.isEmpty()) { report("Taşınabilecek eski adres kaydı bulunamadı."); return }
+        android.app.AlertDialog.Builder(this).setTitle("Eski LG adresini seç")
+            .setItems(oldIps.toTypedArray()) { _, index ->
+                val old = oldIps[index]
+                if (!paired || !pointerReady || token != generation || activeIp != destination) return@setItems
+                android.app.AlertDialog.Builder(this).setTitle("Kayıtları taşı")
+                    .setMessage("$old → $destination\nBu iki adresin aynı televizyona ait olduğunu doğrulayın. Yalnızca favoriler, geçmiş ve HDMI özel isimleri kopyalanır. Mevcut yeni adres kayıtları ve eski kayıtlar korunur. Otomatik kumanda ve HDMI dönüşü yeniden doğrulanmalıdır.")
+                    .setPositiveButton("Aynı TV, kayıtları kopyala") { _, _ ->
+                        if (paired && pointerReady && token == generation && activeIp == destination) {
+                            val values = preferences.all
+                            val copies = AddressMigration.copies(values,old,destination)
+                            val editor = preferences.edit()
+                            copies.forEach { (key,value) -> editor.putString(key,value) }
+                            editor.apply()
+                            renderFavorites(); refreshQuickFavorites(); renderInputs()
+                            report("${copies.size} kayıt taşındı. Mevcut kayıtlar değiştirilmedi.")
+                        }
+                    }.setNegativeButton("İptal",null).show()
+            }.setNegativeButton("İptal",null).show()
     }
     private fun discover() {
         discoverButton.isEnabled = false
