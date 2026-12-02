@@ -31,24 +31,27 @@ class MainActivity : Activity() {
         recoveryScanRunning = true
         val previousIp = activeIp
         discoveryExecutor.execute {
-            val result = scanLocalTvs()
+            val result = scanLocalIdentity(previousIp)
             runOnUiThread {
                 recoveryScanRunning = false
                 if (isDestroyed || isFinishing || stopped || paired || activeIp != previousIp) return@runOnUiThread
-                recoveryCandidates = result.filter { it != previousIp }
+                recoveryCandidates = result.addresses.filter { it != previousIp }
+                val next = TvIdentity.uniqueMatch(preferences.getString("tv_identity_$previousIp",null),previousIp,result.identities)
+                if (next != null && startTrustedMove(previousIp,next)) return@runOnUiThread
                 if (recoveryCandidates.isNotEmpty()) report("LG adresi değişmiş olabilir. Bağlantı ayarlarından LG televizyonları otomatik bul seçeneğiyle doğrulayın.")
                 refreshDiagnostics()
             }
         }
     }
-    private fun scanLocalTvs(): List<String> {
+    private fun scanLocalTvs(): List<String> = scanLocalIdentity().addresses
+    private fun scanLocalIdentity(probeIp: String? = null): LgDiscovery.Result {
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val lock = try { wifi?.createMulticastLock("lg-discovery") } catch (_: Exception) { null }
         return try {
             // Ethernet discovery should still run if a Wi-Fi multicast lock is unavailable.
             try { lock?.acquire() } catch (_: Exception) { }
-            LgDiscovery.scan()
-        } catch (_: Exception) { emptyList() }
+            LgDiscovery.scanDetailed(probeIp)
+        } catch (_: Exception) { LgDiscovery.Result(emptyList(),emptyMap()) }
         finally { if (lock?.isHeld == true) lock.release() }
     }
     private var retryTask: Runnable? = null
@@ -863,6 +866,7 @@ class MainActivity : Activity() {
         cancelConnectionTimeout()
         retryTask?.let { handler.removeCallbacks(it) }; retryTask = null
         retryCount = 0
+        trustedMoveTried = false
         recoveryCandidates = emptyList()
         lastRecoveryScan = -LocalNetworkPolicy.SCAN_INTERVAL_MS
         stopped = false
@@ -904,10 +908,35 @@ class MainActivity : Activity() {
     private fun validLocalIp(ip: String): Boolean {
         return LocalNetworkPolicy.privateIpv4(ip)
     }
-    private fun openConnection(ip: String) {
+    private fun learnIdentity(ip: String, token: Int) {
+        if (preferences.getString("key_$ip",null).isNullOrBlank() || preferences.contains("tv_identity_$ip")) return
+        discoveryExecutor.execute {
+            val result = scanLocalIdentity(ip)
+            runOnUiThread {
+                if (isDestroyed || isFinishing || token != generation || !paired || !pointerReady || activeIp != ip) return@runOnUiThread
+                val identity = result.identities[ip] ?: return@runOnUiThread
+                if (result.identities.values.count { it == identity } != 1) return@runOnUiThread
+                preferences.edit().putString("tv_identity_$ip",identity).apply()
+                refreshDiagnostics()
+            }
+        }
+    }
+    private var trustedMoveTried = false
+    private fun startTrustedMove(old: String, next: String): Boolean {
+        if (trustedMoveTried || old == next || paired || stopped || activeIp != old) return false
+        if (preferences.contains("key_$next") || preferences.getString("key_$old",null).isNullOrBlank()) return false
+        trustedMoveTried = true
+        retryTask?.let { handler.removeCallbacks(it) }; retryTask = null
+        host.setText(next)
+        openConnection(next,old)
+        return true
+    }
+    private fun openConnection(ip: String, trustedOld: String? = null) {
         if (!validLocalIp(ip)) {
             report("Özel yerel IPv4 adresi girin."); return
         }
+        val reusedKey = trustedOld?.let { preferences.getString("key_$it",null) }
+        if (trustedOld != null && reusedKey.isNullOrBlank()) return
         clearCatalog()
         activeIp = ip
         boxApp = preferences.getString("box_app_$ip", "") ?: ""
@@ -924,9 +953,9 @@ class MainActivity : Activity() {
                 if (token != generation) { ws.cancel(); return }
                 val permissions = JSONArray(listOf("LAUNCH","LAUNCH_WEBAPP","CONTROL_INPUT_TEXT","CONTROL_MOUSE_AND_KEYBOARD","CONTROL_INPUT_TV","CONTROL_INPUT_JOYSTICK","READ_INSTALLED_APPS","READ_INPUT_DEVICE_LIST","READ_CURRENT_CHANNEL","CONTROL_TV_SCREEN","CONTROL_AUDIO","READ_RUNNING_APPS","CONTROL_POWER"))
                 val payload = JSONObject().put("pairingType","PROMPT").put("manifest",JSONObject().put("manifestVersion",1).put("appVersion",BuildConfig.VERSION_NAME).put("permissions",permissions))
-                preferences.getString("key_$ip",null)?.let { payload.put("client-key",it) }
+                (reusedKey ?: preferences.getString("key_$ip",null))?.let { payload.put("client-key",it) }
                 ws.send(JSONObject().put("type","register").put("id","register").put("payload",payload).toString())
-                report("TV ekranındaki eşleştirme isteğini onaylayın.")
+                report(if (trustedOld != null) "Kayıtlı LG izni deneniyor..." else "LG bağlantısı doğrulanıyor; gerekirse TV ekranındaki isteği onaylayın.")
             }
             override fun onMessage(ws: WebSocket, text: String) {
                 if (token != generation) return
@@ -934,11 +963,36 @@ class MainActivity : Activity() {
                     val msg = JSONObject(text)
                     val payload = msg.optJSONObject("payload") ?: JSONObject()
                     if (msg.optString("type") == "response" && (!payload.has("returnValue") || payload.optBoolean("returnValue"))) requestUris.remove(msg.optString("id"))
+                    if (trustedOld != null && !paired && (payload.optString("pairingType") == "PROMPT" || msg.optString("type") == "error" || (payload.has("returnValue") && !payload.optBoolean("returnValue")))) {
+                        runOnUiThread {
+                            if (token == generation) {
+                                cancelConnectionTimeout()
+                                generation++; stopped = true; control?.cancel(); control = null
+                                report("LG mevcut izni kabul etmedi. Yeni eşleştirme için Bağlan seçeneğini kullanın.")
+                            }
+                        }
+                        return
+                    }
                     if (msg.optString("type") == "registered") {
                         if (paired) return
                         paired = true
                         val saved = payload.optString("client-key")
-                        preferences.edit().putString("host",ip).apply { if(saved.isNotBlank()) putString("key_$ip",saved) }.apply()
+                        preferences.edit().putString("host",ip).apply {
+                            if(saved.isNotBlank()) putString("key_$ip",saved)
+                            else if (reusedKey != null) putString("key_$ip",reusedKey)
+                        }.apply()
+                        if (trustedOld != null) {
+                            val identity = preferences.getString("tv_identity_$trustedOld",null)
+                            runOnUiThread {
+                                if (token == generation && activeIp == ip) {
+                                    val editor = preferences.edit()
+                                    if (identity != null) editor.putString("tv_identity_$ip",identity)
+                                    AddressMigration.copies(preferences.all,trustedOld,ip).forEach { (key,value) -> editor.putString(key,value) }
+                                    editor.apply()
+                                    renderFavorites(); refreshQuickFavorites()
+                                }
+                            }
+                        }
                         report("LG eşleştirildi; kumanda bağlantısı kuruluyor.")
                         runOnUiThread { if (token == generation) scheduleConnectionTimeout(token, 15000L) }
                         request("com.webos.service.networkinput/getPointerInputSocket")
@@ -971,7 +1025,7 @@ class MainActivity : Activity() {
                         if (parsed == null || parsed.host != ip || parsed.port !in listOf(3000,3001)) { recover(token, "Beklenmeyen kumanda adresi"); return }
                         if (pointer != null) return
                         pointer = client.newWebSocket(Request.Builder().url(url).build(),object: WebSocketListener() {
-                            override fun onOpen(webSocket: WebSocket,response: Response) { if(token == generation) { pointerReady = true; runOnUiThread { if(token == generation) { cancelConnectionTimeout(); retryCount = 0; recoveryCandidates = emptyList(); report("LG kumanda bağlantısı hazır"); suggestAddressMigration() } } } else webSocket.cancel() }
+                            override fun onOpen(webSocket: WebSocket,response: Response) { if(token == generation) { pointerReady = true; runOnUiThread { if(token == generation) { cancelConnectionTimeout(); retryCount = 0; recoveryCandidates = emptyList(); report(if (trustedOld != null) "Kayıtlı LG izniyle yeni IP bağlantısı hazır" else "LG kumanda bağlantısı hazır"); learnIdentity(ip,token); suggestAddressMigration() } } } else webSocket.cancel() }
                             override fun onFailure(webSocket: WebSocket,t: Throwable,response: Response?) { recover(token, "Kumanda bağlantısı koptu") }
                             override fun onClosed(webSocket: WebSocket,code: Int,reason: String) { recover(token, "Kumanda bağlantısı kapandı") }
                             override fun onClosing(webSocket: WebSocket,code: Int,reason: String) { webSocket.close(code, null) }
@@ -1065,6 +1119,7 @@ class MainActivity : Activity() {
             "Kumanda soketi: " + if (pointerReady) "hazır" else "bağlı değil",
             "Açılışta arka plan hazırlığı: " + if (preferences.getBoolean("standby_enabled", false)) "açık" else "kapalı",
             "Arka plan bağlantısı: " + KeyProbeService.standbyStatus(),
+            "Kalıcı LG ağ kimliği: " + if (preferences.contains("tv_identity_$activeIp")) "öğrenildi" else "henüz öğrenilmedi",
             "Son arka plan kaydı: " + preferences.getString("standby_last_event","yok"),
             "Erişilebilirlik: " + if (KeyProbeService.connected) "etkin" else "etkin değil",
             "LG tuş modu: " + if (KeyProbeService.router != null) "etkin" else "kapalı",
@@ -1101,7 +1156,7 @@ class MainActivity : Activity() {
         android.app.AlertDialog.Builder(this).setTitle("LG eşleştirmesi yenilensin mi?")
             .setMessage("Yalnızca seçili televizyonun kayıtlı eşleştirme anahtarı silinir. Favoriler ve diğer ayarlar korunur.")
             .setPositiveButton("Yenile") { _, _ ->
-                preferences.edit().remove("key_$ip").apply()
+                preferences.edit().remove("key_$ip").remove("tv_identity_$ip").apply()
                 host.setText(ip)
                 connect()
             }.setNegativeButton("İptal", null).show()
