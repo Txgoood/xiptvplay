@@ -260,7 +260,7 @@ class MainActivity : Activity() {
             setPadding(dp(28), dp(14), dp(28), dp(14))
         }
         setContentView(root)
-        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Güvenli IP Adresi Yönetimi"; textSize = 22f }
+        versionLabel = TextView(this).apply { text = "XIPTV Universal Remote v${BuildConfig.VERSION_NAME} / Build ${BuildConfig.VERSION_CODE} – Kararlı Sürüm Adayı"; textSize = 22f }
         root.addView(versionLabel)
         status = TextView(this).apply { text = "LG TV bağlantısı bekleniyor"; textSize = 18f }
         root.addView(status)
@@ -289,7 +289,7 @@ class MainActivity : Activity() {
         button("Bağlantıyı kes") { disconnect() }
         button("LG eşleştirmesini yenile") { resetPairing() }
         button("Otomatik kumanda kurulumunu başlat") { guideAutoSetup() }
-        button("Erişilebilirlik ayarları (tuş testi)") {
+        button("Erişilebilirlik ayarları (kumanda izni)") {
             startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         val testLabel = TextView(this).apply { text = "Tuş testi: bekleniyor"; textSize = 18f }
