@@ -84,6 +84,21 @@ internal class StandbyConnection(context: Context) {
     private var pollId: String? = null
     private var pollAt = 0L
     private var controlReady = false
+    private var idleHome: IdleHomeRequest? = null
+    fun cancelIdleHome() { idleHome = null }
+    fun requestIdleHome() {
+        cancelIdleHome()
+        val ip = prefs.getString("host","") ?: ""
+        val target = prefs.getString("box_app_$ip","") ?: ""
+        if (!enabled || !controlReady || !prefs.getBoolean("auto_route_$ip",false) ||
+            !BackgroundRouteSafety.validBox(target)) {
+            recordEvent("HOME: arka plan bağlantısı veya HDMI tercihi hazır değil")
+            return
+        }
+        val id = "idle-home-" + java.util.UUID.randomUUID()
+        idleHome = IdleHomeRequest(id, generation, ip, target, android.os.SystemClock.elapsedRealtime() + 5000L)
+        if (!send("com.webos.applicationManager/getForegroundAppInfo",id)) cancelIdleHome()
+    }
     private fun recordEvent(message: String) {
         prefs.edit().putString("standby_last_event",message + " / " + java.util.Date().toString()).apply()
         android.util.Log.i("XIPTVRemote",message)
@@ -114,6 +129,7 @@ internal class StandbyConnection(context: Context) {
     private fun send(uri: String, id: String, payload: JSONObject = JSONObject()): Boolean =
         socket?.send(JSONObject().put("type","request").put("id",id).put("uri","ssap://$uri").put("payload",payload).toString()) == true
     private fun revoke() {
+        cancelIdleHome()
         if (routed) KeyProbeService.clearRoute()
         if (routed || grant != null) status = "LG hazır; kumanda devri kapalı"
         handler.removeCallbacks(grantTimeout)
@@ -245,7 +261,16 @@ internal class StandbyConnection(context: Context) {
                     } else if (registered) {
                         val payload = msg.optJSONObject("payload") ?: JSONObject()
                         val id = msg.optString("id")
-                        if (pollId != null && id == pollId) {
+                        if (idleHome?.id == id) {
+                            val pending = idleHome
+                            cancelIdleHome()
+                            if (pending != null && controlReady && pending.allows(id,generation,ip,
+                                prefs.getString("box_app_$ip","") ?: "",prefs.getBoolean("auto_route_$ip",false),
+                                payload.optString("appId"),android.os.SystemClock.elapsedRealtime())) {
+                                val sent = send("system.launcher/launch","idle-home-return-" + java.util.UUID.randomUUID(),JSONObject().put("id",pending.box))
+                                recordEvent("HOME: canlı TV'den HDMI dönüş komutu gönderildi=$sent")
+                            }
+                        } else if (pollId != null && id == pollId) {
                             pollId = null
                             source = payload.optString("appId")
                             sourceAt = android.os.SystemClock.elapsedRealtime()

@@ -17,6 +17,8 @@ class KeyProbeService : AccessibilityService() {
         @Volatile internal var onExit: ((String) -> Unit)? = null
         @Volatile internal var connected = false
         @Volatile internal var onHdmiHome: (() -> Unit)? = null
+        @Volatile internal var onIdleHome: (() -> Unit)? = null
+        @Volatile internal var onCancelIdleHome: (() -> Unit)? = null
         internal fun clearRoute() {
             router = null
             onExit = null
@@ -45,17 +47,24 @@ class KeyProbeService : AccessibilityService() {
         // Android's background launcher is not evidence of an LG source change.
         // Explicit HOME, long BACK and fresh LG source checks govern routing.
     }
-    override fun onInterrupt() { onHdmiHome = null; exitRoute("Erişilebilirlik kesintisi"); if (::standby.isInitialized) { standby.stop(); updateStandby() } }
-    override fun onDestroy() { onHdmiHome = null; if (::standby.isInitialized) standby.dispose(); if (instance === this) instance = null; connected = false; exitRoute("Erişilebilirlik servisi kapandı"); consumed.clear(); super.onDestroy() }
+    override fun onInterrupt() { onCancelIdleHome?.invoke(); onHdmiHome = null; exitRoute("Erişilebilirlik kesintisi"); if (::standby.isInitialized) { standby.stop(); updateStandby() } }
+    override fun onDestroy() { onCancelIdleHome?.invoke(); onHdmiHome = null; if (::standby.isInitialized) standby.dispose(); if (instance === this) instance = null; connected = false; exitRoute("Erişilebilirlik servisi kapandı"); consumed.clear(); super.onDestroy() }
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if (event.action == KeyEvent.ACTION_UP && consumed.remove(code)) return true
         if (code == KeyEvent.KEYCODE_HOME || code == KeyEvent.KEYCODE_POWER) {
-            if (event.action == KeyEvent.ACTION_DOWN) {
-                val hdmiHome = if (code == KeyEvent.KEYCODE_HOME && router == null) onHdmiHome else null
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                onCancelIdleHome?.invoke()
+                if (::standby.isInitialized) standby.cancelIdleHome()
+                val hadRoute = router != null
+                val hdmiHome = if (code == KeyEvent.KEYCODE_HOME && !hadRoute) onHdmiHome else null
                 onHdmiHome = null
                 exitRoute(if (code == KeyEvent.KEYCODE_HOME) "HOME" else "POWER")
-                hdmiHome?.invoke()
+                if (hdmiHome != null) hdmiHome.invoke()
+                else if (code == KeyEvent.KEYCODE_HOME && !hadRoute) {
+                    if (activityOwnsConnection) onIdleHome?.invoke()
+                    else if (::standby.isInitialized) standby.requestIdleHome()
+                }
             }
             return false
         }

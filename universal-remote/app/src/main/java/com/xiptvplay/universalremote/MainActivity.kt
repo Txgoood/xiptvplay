@@ -62,6 +62,28 @@ class MainActivity : Activity() {
     private var routeKeys = false
     private var foregroundApp = ""
     private var sourceRequestId: String? = null
+    private var idleHome: IdleHomeRequest? = null
+    private fun requestIdleHome() {
+        idleHome = null
+        if (!paired || !autoPreference() || !BackgroundRouteSafety.validBox(boxApp)) {
+            connectionEvent("HOME: uygulama bağlantısı veya HDMI tercihi hazır değil")
+            return
+        }
+        val id = "source-idle-home-" + java.util.UUID.randomUUID()
+        idleHome = IdleHomeRequest(id,generation,activeIp,boxApp,android.os.SystemClock.elapsedRealtime()+5000L)
+        sourceRequestId = id
+        sourceRequestedAt = android.os.SystemClock.elapsedRealtime()
+        request("com.webos.applicationManager/getForegroundAppInfo",id=id)
+    }
+    private fun completeIdleHome(id: String, app: String) {
+        val pending = idleHome ?: return
+        if (pending.id != id) return
+        idleHome = null
+        if (paired && pending.allows(id,generation,activeIp,boxApp,autoPreference(),app,android.os.SystemClock.elapsedRealtime())) {
+            request("system.launcher/launch",JSONObject().put("id",pending.box),id="idle-home-return-"+java.util.UUID.randomUUID())
+            connectionEvent("HOME: canlı TV'den HDMI dönüş komutu istendi")
+        }
+    }
     private var sourceRequestedAt = 0L
     private lateinit var audioLabel: TextView
     private var tvVolume: Int? = null
@@ -273,6 +295,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         KeyProbeService.suspendStandby()
+        KeyProbeService.onIdleHome = { requestIdleHome() }
+        KeyProbeService.onCancelIdleHome = { idleHome = null }
         window.setFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN, android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1049,7 +1073,7 @@ class MainActivity : Activity() {
                         runOnUiThread {
                             if (token == generation && msg.optString("id") == sourceRequestId) {
                                 sourceRequestId = null
-                                if (app.isNotBlank()) updateForeground(app)
+                                if (app.isNotBlank()) { updateForeground(app); completeIdleHome(msg.optString("id"),app) }
                             }
                         }
                     } else if (payload.has("socketPath")) {
@@ -1097,6 +1121,7 @@ class MainActivity : Activity() {
         handler.postDelayed(task, delay)
     }
     private fun stopAuto() {
+        idleHome = null
         handoffTestUntil = 0L
         autoArmed = false
         homeTransitionUntil = 0L
@@ -1623,6 +1648,8 @@ class MainActivity : Activity() {
         pointerPacket(RemotePacket.button(name))
     }
     override fun onDestroy() {
+        idleHome = null
+        KeyProbeService.onIdleHome = null; KeyProbeService.onCancelIdleHome = null
         clearHdmiReturn()
         val handoff = if (!isChangingConfigurations && settingsRouteUntil == 0L && autoArmed && routeKeys && KeyProbeService.router != null &&
             paired && pointerReady && preferences.getBoolean("standby_enabled", false) &&
