@@ -50,7 +50,7 @@ function PosterImage({ media, className }: { media: MediaItem; className: string
       clearTimeout(retry);
       visible=records.some(record => record.isIntersecting);
       if (visible) requestPoster();
-    }, { rootMargin: tv?'160px':'80px' });
+    }, { rootMargin: tv?'900px 0px':'80px' });
     observer.observe(element);
     return () => { disposed=true; observer.disconnect(); clearTimeout(retry); unsubscribe(); };
   }, [needsPoster, media.id, media.title, media.year, media.tmdbId, media.imdbId]);

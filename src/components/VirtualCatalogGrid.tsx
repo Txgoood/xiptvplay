@@ -5,7 +5,7 @@ interface Props<T>{items:T[];view:CatalogView;render:(item:T)=>React.ReactNode;g
 // Kaydırma konumu korunurken DOM sayısı katalog uzunluğundan bağımsız kalır.
 export function VirtualCatalogGrid<T>({items,view,render,getKey}:Props<T>) {
  const tv=isTvMode();
- const overscan=tv?6:3;
+ const overscan=tv?12:3;
  const container=useRef<HTMLDivElement>(null),probe=useRef<HTMLDivElement>(null);
  const jumpRow=useRef<number|null>(null);
  const [layout,setLayout]=useState({columns:1,rowHeight:420,gap:14,start:0,end:12});
@@ -22,7 +22,12 @@ export function VirtualCatalogGrid<T>({items,view,render,getKey}:Props<T>) {
    const focused=root.contains(document.activeElement)?document.activeElement?.closest<HTMLElement>('[data-grid-index]'):null;
    const focusIndex=Number(focused?.dataset.gridIndex);
    if(tv&&focused&&Number.isFinite(focusIndex)){const row=Math.floor(focusIndex/columns);if(row>=start-2&&row<=end+2){start=Math.min(start,row);end=Math.max(end,row+1);}}
-   setLayout(old=>old.columns===columns&&Math.abs(old.rowHeight-rowHeight)<0.05&&old.start===start&&old.end===end&&old.gap===gap?old:{columns,rowHeight,gap,start,end});
+   setLayout(old=>{
+    const same=old.columns===columns&&Math.abs(old.rowHeight-rowHeight)<0.05&&old.gap===gap;
+    const firstVisible=Math.max(0,Math.floor(relative/rowHeight)),lastVisible=Math.min(count,Math.ceil((relative+window.innerHeight)/rowHeight));
+    if(tv&&same&&old.end<=count&&firstVisible>=old.start+(old.start===0?0:4)&&lastVisible<=old.end-(old.end===count?0:4)&&(!focused||(Math.floor(focusIndex/columns)>=old.start&&Math.floor(focusIndex/columns)<old.end)))return old;
+    return same&&old.start===start&&old.end===end?old:{columns,rowHeight,gap,start,end};
+   });
   };
   const schedule=()=>{if(!frame)frame=requestAnimationFrame(measure);};
   const observer=new ResizeObserver(schedule);if(container.current)observer.observe(container.current);
@@ -56,9 +61,16 @@ export function VirtualCatalogGrid<T>({items,view,render,getKey}:Props<T>) {
  },[layout]);
  const first=layout.start*layout.columns,last=layout.end*layout.columns;
  const totalRows=Math.ceil(items.length/layout.columns);
- return <div ref={container} className={`catalog-grid catalog-grid--${view}`} style={tv?{overflowAnchor:"none"}:undefined} data-testid="catalog-grid" data-total={items.length} data-tv-columns={layout.columns}>
+ return <div ref={container} className={`catalog-grid catalog-grid--${view}`} style={tv?{overflowAnchor:'none',position:'relative',height:Math.max(0,totalRows*layout.rowHeight-layout.gap)}:undefined} data-testid="catalog-grid" data-total={items.length} data-tv-columns={layout.columns}>
+  {tv ? Array.from({length:Math.max(0,layout.end-layout.start)},(_,offset)=>{
+   const row=layout.start+offset;
+   return <div key={'tv-row-'+row} style={{position:'absolute',top:row*layout.rowHeight,left:0,right:0,display:'grid',gridTemplateColumns:'inherit',columnGap:'inherit',alignItems:'start'}}>
+    {items.slice(row*layout.columns,(row+1)*layout.columns).map((item,index)=><div key={getKey(item)} ref={offset===0&&index===0?probe:undefined} className="virtual-catalog-cell" data-grid-index={row*layout.columns+index}>{render(item)}</div>)}
+   </div>;
+  }) : <>
   {layout.start>0&&<div aria-hidden="true" style={{gridColumn:'1 / -1',height:Math.max(0,layout.start*layout.rowHeight-layout.gap)}}/>}
   {items.slice(first,last).map((item,index)=><div key={getKey(item)} ref={index===0?probe:undefined} className="virtual-catalog-cell" data-grid-index={first+index}>{render(item)}</div>)}
   {layout.end<totalRows&&<div aria-hidden="true" style={{gridColumn:'1 / -1',height:Math.max(0,(totalRows-layout.end)*layout.rowHeight-layout.gap)}}/>}
+  </>}
  </div>;
 }
