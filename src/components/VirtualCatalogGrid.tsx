@@ -13,7 +13,7 @@ export function VirtualCatalogGrid<T>({items,view,render,getKey}:Props<T>) {
   const measure=()=>{
    frame=0;const root=container.current;if(!root)return;
    const style=getComputedStyle(root),columns=style.gridTemplateColumns.split(' ').length,gap=parseFloat(style.rowGap)||14;
-   const height=probe.current?.getBoundingClientRect().height||420,rowHeight=height+gap;
+   const height=probe.current?.offsetHeight||420,rowHeight=height+gap;
    const relative=-root.getBoundingClientRect().top;
    const count=Math.ceil(items.length/columns);
    let start=Math.max(0,Math.min(Math.max(0,count-1),Math.floor(relative/rowHeight)-overscan));
@@ -48,7 +48,7 @@ export function VirtualCatalogGrid<T>({items,view,render,getKey}:Props<T>) {
  },[items.length,layout.columns,layout.rowHeight,overscan]);
  const first=layout.start*layout.columns,last=layout.end*layout.columns;
  const totalRows=Math.ceil(items.length/layout.columns);
- return <div ref={container} className={`catalog-grid catalog-grid--${view}`} data-testid="catalog-grid" data-total={items.length} data-tv-columns={layout.columns}>
+ return <div ref={container} className={`catalog-grid catalog-grid--${view}`} style={tv?{overflowAnchor:"none"}:undefined} data-testid="catalog-grid" data-total={items.length} data-tv-columns={layout.columns}>
   {layout.start>0&&<div aria-hidden="true" style={{gridColumn:'1 / -1',height:Math.max(0,layout.start*layout.rowHeight-layout.gap)}}/>}
   {items.slice(first,last).map((item,index)=><div key={getKey(item)} ref={index===0?probe:undefined} className="virtual-catalog-cell" data-grid-index={first+index}>{render(item)}</div>)}
   {layout.end<totalRows&&<div aria-hidden="true" style={{gridColumn:'1 / -1',height:Math.max(0,(totalRows-layout.end)*layout.rowHeight-layout.gap)}}/>}

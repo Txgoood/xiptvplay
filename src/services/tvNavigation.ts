@@ -73,7 +73,7 @@ export function installTvNavigation() {
       if(!grid.isConnected||last){pending=null;return;}
       const target=findTile(grid,index);
       if(target){pending=null;focus(target);return;}
-      if(++pending.attempts<60)requestAnimationFrame(retry);else {pending=null;const fallback=grid.querySelector<HTMLElement>('[data-tv-poster]');if(fallback)focus(fallback);}
+      if(++pending.attempts<60)requestAnimationFrame(retry);else {pending=null;}
     };
     requestAnimationFrame(retry);
   };
@@ -96,7 +96,7 @@ export function installTvNavigation() {
     }
   }
   let frame=0;
-  const observer=new MutationObserver(records=>{for(const record of records)for(const node of Array.from(record.addedNodes)){if(textField(node))prepare(node);if(node instanceof HTMLElement)prepareTree(node);}if(!frame)frame=requestAnimationFrame(()=>{frame=0;reconcile();if(!last&&!pending&&document.activeElement===document.body)restoreTile();});});
+  const observer=new MutationObserver(records=>{for(const record of records)for(const node of Array.from(record.addedNodes)){if(textField(node))prepare(node);if(node instanceof HTMLElement)prepareTree(node);}if(!frame)frame=requestAnimationFrame(()=>{frame=0;reconcile();/* Virtual grid mutations must never initiate navigation. Restore only on explicit input or dialog close. */});});
   observer.observe(document.body,{childList:true,subtree:true});
   document.addEventListener('focusin',e=>{
     const m=modal();if(m&&e.target instanceof Node&&!m.contains(e.target)) {focus(targets(m)[0]);return;}
