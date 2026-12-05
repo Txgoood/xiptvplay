@@ -43,7 +43,7 @@ export function installTvNavigation() {
     return items.sort((a,b)=>(layer(a))-(layer(b))).pop() || null;
   };
   const targets=(root: ParentNode)=>Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(e=>visible(e)&&e.tabIndex>=0);
-  const focus=(e?:HTMLElement)=>{ if(e){ e.focus({preventScroll:true}); e.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'}); }};
+  const focus=(e?:HTMLElement,scroll=true)=>{ if(e){ e.focus({preventScroll:true}); if(scroll){const r=e.getBoundingClientRect();const header=document.querySelector<HTMLElement>('.xiptv-header');const top=Math.max(8,header?.getBoundingClientRect().bottom||0)+8;const bottom=window.innerHeight-8;if(e.matches('[data-tv-poster]')){if(r.top<top)window.scrollBy({top:r.top-top,behavior:'instant'});else if(r.bottom>bottom)window.scrollBy({top:r.bottom-bottom,behavior:'instant'});}else e.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'}); } }};
   let last:HTMLElement|null=null;
   let remembered:{scope:string;id:string;index:number}|null=null;
   let pending:{grid:HTMLElement;index:number;attempts:number}|null=null;
@@ -72,7 +72,7 @@ export function installTvNavigation() {
       if(!pending||pending.grid!==grid||pending.index!==index)return;
       if(!grid.isConnected||last){pending=null;return;}
       const target=findTile(grid,index);
-      if(target){pending=null;focus(target);return;}
+      if(target){pending=null;focus(target,false);return;}
       if(++pending.attempts<60)requestAnimationFrame(retry);else {pending=null;}
     };
     requestAnimationFrame(retry);
