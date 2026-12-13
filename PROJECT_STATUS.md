@@ -4,7 +4,9 @@
 **Yeni sürüm:** `v1.5.40 (versionCode 93)`
 **Depo:** https://github.com/Txgoood/xiptvplay  
 **Derleme:** https://github.com/Txgoood/xiptvplay/actions/workflows/main.yml  
-**Kontrol durumu:** Kaynak dosyaları incelendi ve regresyon testleri eklendi; GitHub Actions / fiziksel cihaz sonucu ayrıca doğrulanmalı.
+**Kontrol durumu** [Build 93 kaynak commit’i](https://github.com/Txgoood/xiptvplay/commit/f3c0cdb4269491875fa60bd3b77bc4be5f41421b) ve [Actions #473](https://github.com/Txgoood/xiptvplay/actions/runs/49158371367) doğrulandı. #90 ve #92 üzerine güncelleme, test dosyasının korunması ve her iki emülatörde üç oynatıcı testi geçti. Fiziksel cihaz doğrulaması bekliyor.
+
+[APK arşivi](https://github.com/Txgoood/xiptvplay/actions/runs/49158371367/artifacts/16694682795) · [Denetim raporu](ANDROID_AUDIT.md)
 
 ## Kaynak karşılaştırması (4 Kasım 2026)
 - Baz: `fix-series-on-build248-20261101`, Android v1.4.11 (19).
