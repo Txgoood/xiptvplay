@@ -45,7 +45,16 @@ public class NativePlayerControlsTest {
                 .putExtra("isLocalFile",true).putExtra("profileId","test-"+name)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try (ActivityScenario<NativePlayerActivity> scenario=ActivityScenario.launch(intent)) {
-                ready(scenario);
+                try { ready(scenario); }
+                catch (AssertionError timeout) {
+                    AtomicReference<String> reason = new AtomicReference<>("unknown");
+                    scenario.onActivity(a -> {
+                        ExoPlayer p=player(a);
+                        reason.set(p == null ? "released" : p.getPlayerError() != null ?
+                            p.getPlayerError().getErrorCodeName() : "state="+p.getPlaybackState()+" duration="+p.getDuration());
+                    });
+                    throw new AssertionError(name+" "+reason.get(),timeout);
+                }
                 scenario.onActivity(a->{
                     ExoPlayer p=player(a);
                     button(a,"Ses parçası").performClick();

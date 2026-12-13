@@ -1,5 +1,5 @@
 name: Build Android APK
-run-name: XIPTV Play Android – v1.5.39 – Build 92 – Veri koruma, profil ve çoklu ses testleri
+run-name: XIPTV Play Android – v1.5.40 – Build 93 – HLS doğrulaması ve katalog kararlılığı
 permissions:
   contents: read
   actions: read
@@ -138,7 +138,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: XIPTV-Play-v1.5.39-Build92-TV-EXPERIENCE-2.0
+          name: XIPTV-Play-v1.5.40-Build93-TV-EXPERIENCE-2.0
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
@@ -158,9 +158,9 @@ jobs:
           - previous: 90
             run: 47560063996
             artifact: XIPTV-Play-v1.5.37-Build90-TV-EXPERIENCE-2.0
-          - previous: 91
-            run: 49101853286
-            artifact: XIPTV-Play-v1.5.38-Build91-TV-EXPERIENCE-2.0
+          - previous: 92
+            run: 49102446378
+            artifact: XIPTV-Play-v1.5.39-Build92-TV-EXPERIENCE-2.0
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -180,7 +180,7 @@ jobs:
       - name: Download APK produced by build job
         uses: actions/download-artifact@v4
         with:
-          name: XIPTV-Play-v1.5.39-Build92-TV-EXPERIENCE-2.0
+          name: XIPTV-Play-v1.5.40-Build93-TV-EXPERIENCE-2.0
           path: emulator-apk
 
       - name: Download approved previous APK for in-place upgrade

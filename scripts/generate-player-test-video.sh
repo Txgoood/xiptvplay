@@ -32,3 +32,19 @@ mkdir -p "$assets/streams"
   -hls_playlist_type vod -master_pl_name master.m3u8 \
   -var_stream_map "v:0,agroup:sound a:0,agroup:sound,language:tur,default:yes a:1,agroup:sound,language:eng,default:no" \
   "$assets/streams/playlist_%v.m3u8"
+# Some FFmpeg builds omit the video variant when using stream copy without a bitrate.
+# Pin the master explicitly while keeping the actual encoded streams and VOD segments.
+cat > "$assets/streams/master.m3u8" <<'M3U'
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Türkçe",DEFAULT=YES,AUTOSELECT=YES,LANGUAGE="tr",URI="playlist_1.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",DEFAULT=NO,AUTOSELECT=YES,LANGUAGE="en",URI="playlist_2.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=320x180,CODECS="avc1.42c00c,mp4a.40.2",AUDIO="audio"
+playlist_0.m3u8
+M3U
+for index in 0 1 2; do
+  playlist="$assets/streams/playlist_$index.m3u8"
+  grep -q '^#EXT-X-ENDLIST' "$playlist"
+  grep -q '^#EXTINF:' "$playlist"
+  while read -r segment; do test -s "$assets/streams/$segment"; done < <(grep -v '^#' "$playlist")
+done

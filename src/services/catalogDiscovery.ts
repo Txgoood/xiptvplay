@@ -108,3 +108,16 @@ export function buildDiscoveryShelves(items: MediaItem[], history: WatchHistoryE
     subtitle: affinity.size ? 'Bu profildeki izleme geçmişine ve favori kategorilerine göre' : 'Kataloğundaki sağlayıcı puanlarına göre', items: recommended });
   return shelves;
 }
+
+export function categoryYearIndex(items: MediaItem[], sort: 'oldest'|'newest'|'az'|'za') {
+  const result = new Map<string,number>();
+  if (sort !== 'oldest' && sort !== 'newest') return result;
+  const pick = sort === 'oldest' ? Math.min : Math.max;
+  for (const item of items) {
+    const value = year(item);
+    if (!value) continue;
+    const name = (item.category || 'Genel').trim();
+    result.set(name, pick(result.get(name) ?? value,value));
+  }
+  return result;
+}

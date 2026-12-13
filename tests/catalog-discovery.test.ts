@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDiscoveryShelves, catalogRating, catalogReleaseDate, catalogTimestamp, readCatalogPreferences, saveCatalogPreferences, sortCatalog } from '../src/services/catalogDiscovery';
+import { categoryYearIndex, buildDiscoveryShelves, catalogRating, catalogReleaseDate, catalogTimestamp, readCatalogPreferences, saveCatalogPreferences, sortCatalog } from '../src/services/catalogDiscovery';
 import { XtreamClientService } from '../src/services/xtreamClient';
 import type { MediaItem } from '../src/types';
 import type { WatchHistoryEntry } from '../src/services/watchHistory';
@@ -93,4 +93,11 @@ test('dizide gerçek eklenme tarihi varsa korunur; filmde dizi güncelleme sıra
   assert.equal(resolveCatalogSort(items,'updated-desc','movie').sort,'added-desc');
   assert.deepEqual(sortCatalog(items,'added-desc').map(item=>item.id),['new','old']);
   assert.deepEqual(sortCatalog(items,'updated-desc').map(item=>item.id),['old','new']);
+});
+
+test('kategori yılı sıralamaya göre en yeni veya en eski yılı alır',()=>{
+  const items=[media('first',{year:1982}),media('second',{year:2025}),media('third',{year:2001})];
+  assert.equal(categoryYearIndex(items,'newest').get('TR Sinema'),2025);
+  assert.equal(categoryYearIndex(items,'oldest').get('TR Sinema'),1982);
+  assert.equal(categoryYearIndex(items,'az').size,0);
 });

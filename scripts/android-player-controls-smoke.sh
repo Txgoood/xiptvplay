@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 PACKAGE=com.xiptvplay.app
+trap 'adb logcat -d -v brief ExoPlayerImplInternal:E AndroidRuntime:E "*:S" > emulator-test-results/player-errors.txt || true' EXIT
 TEST_APK="$(find emulator-player-tests -type f -name '*.apk' | head -n 1)"
 test -n "$TEST_APK"
 adb install -r "$TEST_APK"

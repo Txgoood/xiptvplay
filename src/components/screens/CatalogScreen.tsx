@@ -13,7 +13,7 @@ import { DecisionModal } from './DecisionModal';
 import { FollowingShelf } from './FollowingShelf';
 import { normalizeSearch } from '../../services/discoveryTools';
 import { CatalogMediaCard } from './CatalogMediaCard';
-import { buildDiscoveryShelves, readCatalogPreferences, saveCatalogPreferences, sortCatalog, resolveCatalogSort, SORT_OPTIONS, VIEW_OPTIONS, type CatalogSort, type CatalogView, type CatalogPreferences } from '../../services/catalogDiscovery';
+import { categoryYearIndex, buildDiscoveryShelves, readCatalogPreferences, saveCatalogPreferences, sortCatalog, resolveCatalogSort, SORT_OPTIONS, VIEW_OPTIONS, type CatalogSort, type CatalogView, type CatalogPreferences } from '../../services/catalogDiscovery';
 import {
   Dices,
   Search,
@@ -88,7 +88,6 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState(session.search || '');
   const [tvSearchEditing,setTvSearchEditing]=useState(false);
   const deferredQuery = useDeferredValue(searchQuery);
-  const searchIndex = useMemo(() => new Map(catalog.map(item => [item.id, normalizeSearch(item.title + ' ' + item.category)])), [catalog]);
   useEffect(() => { if(categoryShortcut)return; try { sessionStorage.setItem(sessionKey,JSON.stringify({tab:activeTab,category:selectedCategory,search:searchQuery})); } catch {} },[sessionKey,activeTab,selectedCategory,searchQuery,categoryShortcut]);
   React.useLayoutEffect(() => { if(categoryShortcut){window.scrollTo(0,0);return;} const y=Number(sessionStorage.getItem(sessionKey+'_scroll')||0); const frame=requestAnimationFrame(()=>window.scrollTo(0,y)); const save=()=>{try{sessionStorage.setItem(sessionKey+'_scroll',String(window.scrollY));}catch{}};window.addEventListener('scroll',save,{passive:true});return()=>{cancelAnimationFrame(frame);window.removeEventListener('scroll',save);}; },[sessionKey,categoryShortcut]);
   const [visibleCount, setVisibleCount] = useState<number>(PAGE_CHUNK);
@@ -197,11 +196,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
     const categories = categoriesForTab;
     const allCategory = categories.find((cat) => cat.name === 'Tümü');
     const children = categories.filter((cat) => cat.name !== 'Tümü');
-    const categoryYears = new Map<string, number>();
-    for (const item of visibleCatalog) if (item.year) {
-      const name = (item.category || 'Genel').trim();
-      categoryYears.set(name, Math.min(categoryYears.get(name) ?? item.year, item.year));
-    }
+    const categoryYears = categoryYearIndex(itemsForActiveTab, categorySort);
     const yearForCategory = (name: string) => categoryYears.get(name) ?? null;
     children.sort((a, b) => {
       if (categorySort === 'za') return b.name.localeCompare(a.name, 'tr', { sensitivity: 'base' });
@@ -214,7 +209,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
       return a.name.localeCompare(b.name, 'tr', { sensitivity: 'base' });
     });
     return allCategory ? [allCategory, ...children] : children;
-  }, [categoriesForTab, categorySort, visibleCatalog]);
+  }, [categoriesForTab, categorySort, itemsForActiveTab]);
 
   const searchedCategories = useMemo(() => {
     const q = categorySearch.trim().toLocaleLowerCase('tr-TR');
@@ -238,10 +233,19 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
   };
 
   // Arama veya kategori filtresi
+  const searching = Boolean(deferredQuery.trim());
+  const searchIndex = useMemo(() => {
+    const index = new Map<MediaItem,string>();
+    if (searching) {
+      for (const item of itemsForActiveTab)
+        index.set(item, normalizeSearch(item.title + ' ' + item.category));
+    }
+    return index;
+  }, [itemsForActiveTab,searching]);
   const filteredItems = useMemo(() => {
     const q = normalizeSearch(deferredQuery.trim());
-    return visibleCatalog.filter((item) => {
-      if (activeTab !== 'all' && item.type !== activeTab) return false;
+    if (!q && selectedCategory === 'Tümü') return itemsForActiveTab;
+    return itemsForActiveTab.filter((item) => {
       if (
         selectedCategory !== 'Tümü' &&
         (item.category || 'Genel').trim() !== selectedCategory
@@ -249,11 +253,11 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
         return false;
       }
       if (q) {
-        return searchIndex.get(item.id)?.includes(q);
+        return searchIndex.get(item)?.includes(q);
       }
       return true;
     });
-  }, [visibleCatalog, activeTab, selectedCategory, deferredQuery, searchIndex]);
+  }, [itemsForActiveTab, selectedCategory, deferredQuery, searchIndex]);
 
   const sortPresentation = useMemo(() => resolveCatalogSort(filteredItems, preferences.sort, activeTab), [filteredItems, preferences.sort, activeTab]);
   const seriesDateFallback = useMemo(() => resolveCatalogSort(filteredItems, 'added-desc', activeTab).usesUpdatedAt, [filteredItems,activeTab]);
@@ -264,7 +268,7 @@ export const CatalogScreen: React.FC<CatalogScreenProps> = ({
   const orderedItems = useMemo(() => sortable ? sortCatalog(filteredItems, sortPresentation.sort) : filteredItems,
     [filteredItems, sortable, sortPresentation.sort]);
   const shelves = useMemo(() => buildDiscoveryShelves(itemsForActiveTab, watchHistory), [itemsForActiveTab, watchHistory]);
-  const hasAddedDates = filteredItems.some(item => Boolean(item.addedAt));
+  const hasAddedDates = useMemo(() => filteredItems.some(item => Boolean(item.addedAt)), [filteredItems]);
 
 
 

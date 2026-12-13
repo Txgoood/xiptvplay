@@ -422,21 +422,21 @@ export const PlaylistsScreen: React.FC<PlaylistsScreenProps> = ({
                     <div className="flex items-center gap-1.5">
                       <Tv className="w-4 h-4 text-[#00f0ff]" />
                       <span className="text-[11px] font-semibold text-[#e5e1e4]">
-                        {playlist.liveCount.toLocaleString()} Canlı
+                        {playlist.liveCount?.toLocaleString() ?? '—'} Canlı
                       </span>
                     </div>
                     <span className="text-white/20">•</span>
                     <div className="flex items-center gap-1.5">
                       <Film className="w-4 h-4 text-[#adc6ff]" />
                       <span className="text-[11px] font-semibold text-[#e5e1e4]">
-                        {playlist.movieCount.toLocaleString()} Film
+                        {playlist.movieCount?.toLocaleString() ?? '—'} Film
                       </span>
                     </div>
                     <span className="text-white/20">•</span>
                     <div className="flex items-center gap-1.5">
                       <Video className="w-4 h-4 text-[#4edea3]" />
                       <span className="text-[11px] font-semibold text-[#e5e1e4]">
-                        {playlist.seriesCount.toLocaleString()} Dizi
+                        {playlist.seriesCount?.toLocaleString() ?? '—'} Dizi
                       </span>
                     </div>
                   </div>
