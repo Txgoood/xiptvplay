@@ -33,10 +33,10 @@ export function createContentFilter(settings:TrSettings) {
   const cache=new Map<string,ReturnType<typeof classifyTr>>();
   return (item:FilterItem):boolean=>{
     if(settings.hideAdultCategories&&(isAdultCategory(item.category)||isAdultCategory(item.title)))return false;
-    const key=categoryKey(item.type,item.category);
-    const override=settings.trOverrides?.[key];
     if(!settings.showOnlyTurkishCategories)return true;
     if(item.type==='live'&&settings.trLive===false||item.type==='movie'&&settings.trMovie===false||item.type==='series'&&settings.trSeries===false)return true;
+    const key=categoryKey(item.type,item.category);
+    const override=settings.trOverrides?.[key];
     if(override)return override==='show';
     let status=cache.get(key);
     if(!status){status=classifyTr({...item,title:''});cache.set(key,status);}

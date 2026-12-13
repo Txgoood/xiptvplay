@@ -38,8 +38,8 @@ test('single branch version matches the next update code and stable signing', ()
   const workflow = read('.github/workflows/main.yml');
   const versionCode = gradle.match(/versionCode (\d+)/)?.[1];
   const versionName = gradle.match(/versionName "([^"]+)"/)?.[1];
-  assert.ok(versionCode && Number(versionCode) >= 21 && versionName);
-  assert.ok(workflow.includes(`v${versionName} (${versionCode})`));
+  assert.ok(versionCode && Number(versionCode) > 90 && versionName);
+  assert.ok(workflow.includes(`v${versionName} – Build ${versionCode}`));
   assert.match(gradle, /signingConfig signingConfigs\.stableDebug/);
   assert.match(workflow, /tek-dal-birlestirme-xiptvplay-android/);
   assert.match(workflow, /ANDROID_DEBUG_KEYSTORE_BASE64/);

@@ -80,7 +80,7 @@ public class NativeDownloadPlugin extends Plugin {
                 File base = DownloadStorage.base(getContext());
                 if (!base.exists() && !base.mkdirs()) throw new Exception("İndirme klasörü oluşturulamadı.");
                 String safeName = new File(relativePath).getName();
-                target = new File(base, safeName);
+                target = DownloadTarget.reserve(base, safeName);
                 // Bağlantı kesilirse aynı dosyayı Range ile sürdür; hiçbir zaman kısmi dosyayı tamamlanmış sayma.
                 long received = 0L;
                 long total = -1L;
@@ -157,7 +157,11 @@ public class NativeDownloadPlugin extends Plugin {
                             int extensionIndex = safeName.lastIndexOf('.');
                             String tsName = (extensionIndex > 0 ? safeName.substring(0, extensionIndex) : safeName) + ".ts";
                             // A different extension prevents an MPEG-TS file being mislabeled as MP4.
-                            target = new File(base, tsName);
+                            if (!target.getName().endsWith(".ts")) {
+                                File reserved = DownloadTarget.reserve(base, tsName);
+                                target.delete();
+                                target = reserved;
+                            }
                             long hlsBytes = HlsSegmentDownload.download(manifestUrl, target,
                                 active -> connections.put(id, active),
                                 () -> {
@@ -236,7 +240,7 @@ public class NativeDownloadPlugin extends Plugin {
                 mainHandler.post(() -> notifyListeners("downloadProgress", finalEvent));
                 JSObject result = new JSObject();
                 result.put("path", DownloadStorage.path(getContext(),target));
-                result.put("fileUri", "file://" + target.getAbsolutePath());
+                result.put("fileUri", android.net.Uri.fromFile(target).toString());
                 result.put("bytes", target.length());
                 call.resolve(result);
             } catch (Exception error) {

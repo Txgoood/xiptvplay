@@ -43,7 +43,7 @@ public class NativeMediaPlayerPlugin extends Plugin {
         try {
             startActivityForResult(call, intent, "handlePlayerResult");
         } catch (Exception error) {
-            call.reject("Yerel oynatıcı başlatılamadı: " + error.getMessage(), error);
+            call.reject("Yerel oynatıcı başlatılamadı.");
         }
     }
 

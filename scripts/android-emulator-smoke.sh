@@ -16,7 +16,14 @@ adb wait-for-device
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
+PREVIOUS="$(find previous-apk -name '*.apk' -print -quit)"
+test -s "$PREVIOUS"
+adb install -r "$PREVIOUS"
+adb shell run-as "$PACKAGE" mkdir -p files
+adb shell run-as "$PACKAGE" touch files/upgrade-canary
 adb install -r "$APK"
+adb shell run-as "$PACKAGE" ls files/upgrade-canary
+echo "PASS: upgrade preserved private file"
 adb shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS || true
 adb logcat -c
 adb shell am force-stop "$PACKAGE"

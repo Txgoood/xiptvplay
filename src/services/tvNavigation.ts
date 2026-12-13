@@ -66,10 +66,11 @@ export function installTvNavigation() {
   const requestTile=(grid:HTMLElement,index:number)=>{
     const tile=findTile(grid,index);
     if(tile){pending=null;focus(tile);return;}
-    pending={grid,index,attempts:0};
+    const request={grid,index,attempts:0};
+    pending=request;
     grid.dispatchEvent(new CustomEvent('xiptv-grid-jump',{detail:index}));
     const retry=()=>{
-      if(!pending||pending.grid!==grid||pending.index!==index)return;
+      if(pending!==request)return;
       if(!grid.isConnected||last){pending=null;return;}
       const target=findTile(grid,index);
       if(target){pending=null;focus(target,false);return;}
@@ -77,6 +78,8 @@ export function installTvNavigation() {
     };
     requestAnimationFrame(retry);
   };
+  window.addEventListener('blur',()=>{pending=null;lastRepeat=0;});
+  window.addEventListener('keyup',e=>{if(e.key.startsWith('Arrow'))lastRepeat=0;},true);
   const saved=new Map<HTMLElement,HTMLElement>();
   function reconcile(){
     const m=modal();
@@ -108,6 +111,7 @@ export function installTvNavigation() {
     if(document.querySelector('[data-trailer-controls-hidden="true"]'))return;
     if(document.querySelector('.interface-setup'))return;
     reconcile();
+    if(!e.repeat)lastRepeat=performance.now();
     if(e.repeat){const now=performance.now();if(now-lastRepeat<75){e.preventDefault();e.stopImmediatePropagation();return;}lastRepeat=now;}
     if(!last&&isTvMode()){
       const active=document.activeElement as HTMLElement;

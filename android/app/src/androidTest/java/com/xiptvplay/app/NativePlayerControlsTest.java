@@ -13,6 +13,9 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import androidx.lifecycle.Lifecycle;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.common.C;
+import androidx.media3.common.Tracks;
+import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.ui.PlayerView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -30,6 +33,58 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class NativePlayerControlsTest {
+    private static void copyAsset(String name, File file) throws Exception {
+        try (InputStream in=InstrumentationRegistry.getInstrumentation().getContext().getAssets().open(name);
+             FileOutputStream out=new FileOutputStream(file)) {
+            byte[] data=new byte[8192];
+            int n;
+            while ((n=in.read(data))!=-1) out.write(data,0,n);
+        }
+    }
+
+    @Test public void offlineMultiTrackAndSidecars() throws Exception {
+        Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        for (String name : new String[]{"multi.mkv","multi.mp4","player-smoke.mp4"}) {
+            File clip=new File(target.getCacheDir(),name);
+            copyAsset(name,clip);
+            boolean external=name.startsWith("player");
+            if (external) {
+                for (String sub : new String[]{"player-smoke.tr.srt","player-smoke.en.vtt"})
+                    copyAsset(sub,new File(target.getCacheDir(),sub));
+            }
+            Intent intent=new Intent(target,NativePlayerActivity.class)
+                .putExtra("url",android.net.Uri.fromFile(clip).toString()).putExtra("isLocalFile",true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try (ActivityScenario<NativePlayerActivity> scenario=ActivityScenario.launch(intent)) {
+                ready(scenario);
+                scenario.onActivity(a->{player(a).pause();player(a).seekTo(6000);});
+                ready(scenario);
+                scenario.onActivity(a->{
+                    ExoPlayer p=player(a);
+                    long pos=p.getCurrentPosition();
+                    assertTrue(pos>4000);
+                    for (int type : new int[]{C.TRACK_TYPE_AUDIO,C.TRACK_TYPE_TEXT}) {
+                        int supported=0;
+                        for (Tracks.Group group : p.getCurrentTracks().getGroups()) {
+                            if (group.getType()!=type) continue;
+                            for (int i=0;i<group.length;i++) {
+                                if (!group.isTrackSupported(i)) continue;
+                                supported++;
+                                TrackSelectionOverride choice=new TrackSelectionOverride(group.getMediaTrackGroup(),i);
+                                a.selectTrack(type,choice);
+                                assertEquals(choice,p.getTrackSelectionParameters().overrides.get(group.getMediaTrackGroup()));
+                                assertEquals(pos,p.getCurrentPosition(),250);
+                            }
+                        }
+                        assertTrue(name+" type="+type+" tracks="+supported,supported>=(external && type==C.TRACK_TYPE_AUDIO?1:2));
+                    }
+                    a.selectTrack(C.TRACK_TYPE_TEXT,null);
+                    assertTrue(p.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT));
+                    assertSame(p,player(a));
+                });
+            }
+        }
+    }
     private static ExoPlayer player(NativePlayerActivity activity) {
         try{Field field=NativePlayerActivity.class.getDeclaredField("player");field.setAccessible(true);return (ExoPlayer)field.get(activity);}catch(Exception e){throw new AssertionError(e);}
     }

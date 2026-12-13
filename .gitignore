@@ -6,3 +6,5 @@ coverage/
 *.log
 .env*
 !.env.example
+/android/app/src/androidTest/assets/player-smoke.*
+/android/app/src/androidTest/assets/multi.*

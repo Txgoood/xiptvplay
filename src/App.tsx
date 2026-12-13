@@ -1337,6 +1337,7 @@ export default function App() {
   },[childVisibleCatalog,activeFavoriteItems]);
   const trFilterKey = JSON.stringify(StorageService.getSettings());
   const trFilter = useMemo(() => createContentFilter(JSON.parse(trFilterKey)), [trFilterKey]);
+  const relatedCatalog = useMemo(() => childVisibleCatalog.filter(trFilter), [childVisibleCatalog,trFilter]);
   const continueWatching = useMemo(()=>watchHistory.filter(e=>trFilter(e.media)&&(e.media.type==='live'||!e.completed)&&(!isChildProfile||FamilyProfilesService.allows(activeFamilyProfile,e.media as MediaItem))),[watchHistory,isChildProfile,activeFamilyProfile,trFilter]);
   const [followEpisode,setFollowEpisode]=useState<number|undefined>();
   const allFavoritesList = useMemo(() => {
@@ -1532,6 +1533,7 @@ export default function App() {
                 key={historyProfileId}
                 profileId={historyProfileId}
                 onOpenInfo={item=>item.type==='live'?setEpgGuideItem(item):setTmdbInfoItem(item)}
+                allowCategory={row=>trFilter({category:row.name,type:row.tab})}
                 favorites={allFavoritesList}
                 onPlayMedia={(item) => {
                   setWatchHistory(WatchHistoryService.record(historyProfileId, item));
@@ -1607,7 +1609,7 @@ export default function App() {
       <TmdbInfoModal
         media={tmdbInfoItem}
         profileId={historyProfileId}
-        catalog={childVisibleCatalog}
+        catalog={relatedCatalog}
         isChildMode={Boolean(isChildProfile)}
         onSelectRelated={item => { if (canAccessMedia(item)) setTmdbInfoItem(item); }}
         onClose={() => setTmdbInfoItem(null)}
@@ -1701,13 +1703,12 @@ export default function App() {
               </button>
             </div>
             <div className="flex flex-col gap-1 max-h-60 overflow-y-auto no-scrollbar">
-              {catalogItems.length === 0 ? (
+              {relatedCatalog.length === 0 ? (
                 <div className="p-4 text-center text-xs text-[#849495]">
                   Arama yapmak için önce bir playlist ekleyin.
                 </div>
               ) : (
-                catalogItems
-                  .filter(trFilter)
+                relatedCatalog
                   .filter(
                     (c) =>
                       !globalSearchTerm ||

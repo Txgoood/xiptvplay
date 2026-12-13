@@ -1,3 +1,4 @@
+import { isAdultCategory } from './smartTrFilter';
 import type {ThemeId} from './profileThemes';
 import type { MediaItem } from '../types';
 
@@ -137,7 +138,7 @@ export const FamilyProfilesService = {
   },
   allows(profile: FamilyProfile | null, item: MediaItem): boolean {
     if (!profile || profile.kind === 'adult') return true;
-    if(profile.childPolicyVersion!==2)return false;
+    if (profile.childPolicyVersion !== 2 || isAdultCategory(item.category) || isAdultCategory(item.title)) return false;
     return profile.allowedItemIds.includes(item.id) || (Boolean(item.parentSeriesId) && profile.allowedItemIds.includes(item.parentSeriesId!)) || profile.allowedCategories.includes(this.categoryKey(item));
   },
 };

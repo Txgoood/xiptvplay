@@ -59,7 +59,7 @@ import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.ui.PlayerView;
-import androidx.media3.ui.TrackSelectionDialogBuilder;
+
 
 import java.io.File;
 import java.util.ArrayList;
@@ -323,7 +323,7 @@ public class NativePlayerActivity extends Activity {
         }
         updateNextButtonVisibility();
 
-        resumePositionMs = getSharedPreferences("playback_progress", MODE_PRIVATE).getLong(progressPreferenceKey, 0L);
+        resumePositionMs = isLive ? 0L : getSharedPreferences("playback_progress", MODE_PRIVATE).getLong(progressPreferenceKey, 0L);
         initializePlayer();
 
         orientationListener = new OrientationEventListener(this) {
@@ -359,25 +359,19 @@ public class NativePlayerActivity extends Activity {
         player = new ExoPlayer.Builder(this)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl).build();
-        // Türkçe izi varsa tercih et; yoksa ExoPlayer varsayılan ses izini seçer.
-        player.setTrackSelectionParameters(
-            player.getTrackSelectionParameters().buildUpon()
-                .setPreferredAudioLanguage("tr")
-                // Altyazilar yeni bir video basladiginda her zaman kapali.
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                .build()
-        );
-        if(resumeTracks!=null)player.setTrackSelectionParameters(resumeTracks);
+        if (resumeTracks == null) resetTracks();
+        else player.setTrackSelectionParameters(resumeTracks);
         player.setPlaybackSpeed(resumeSpeed);player.setVolume(resumeVolume);
         playerView.setPlayer(player);
         player.addListener(new Player.Listener() {
             @Override
             public void onPlayerError(PlaybackException error) {
                 String message = "Oynatma hatası: " + error.getErrorCodeName();
+                int status = 0;
                 Throwable cause = error;
                 while (cause != null) {
                     if (cause instanceof HttpDataSource.InvalidResponseCodeException) {
-                        int status = ((HttpDataSource.InvalidResponseCodeException) cause).responseCode;
+                        status = ((HttpDataSource.InvalidResponseCodeException) cause).responseCode;
                         message = "Oynatma hatası: HTTP " + status;
                         if (status == 401 || status == 403) message += " (erişim reddedildi)";
                         else if (status == 404) message += " (video adresi bulunamadı)";
@@ -387,6 +381,13 @@ public class NativePlayerActivity extends Activity {
                     }
                     cause = cause.getCause();
                 }
+                boolean network = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+                    || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT;
+                if (player != null && TrackPolicy.retry(status,network,retries)) {
+                    controlsHandler.removeCallbacks(retryPlayback);
+                    controlsHandler.postDelayed(retryPlayback,1500L << retries++);
+                    return;
+                }
                 // Never print a credential-bearing stream URL in an error toast.
                 Toast.makeText(NativePlayerActivity.this, message, Toast.LENGTH_LONG).show();
             }
@@ -395,6 +396,7 @@ public class NativePlayerActivity extends Activity {
             public void onTracksChanged(Tracks tracks) {
                 updateSubtitleButton(tracks);
                 updateAudioButton(tracks);
+                refreshTracks();
             }
 
             @Override
@@ -413,6 +415,8 @@ public class NativePlayerActivity extends Activity {
             public void onPlaybackStateChanged(int playbackState) {
                 if (player == null) return;
                 updatePlayPauseButton();
+                if (playbackState == Player.STATE_READY) retries = 0;
+                refreshTracks();
                 if(controlsVisible && !scrubbing)updateProgressLabels();
                 if (playbackState == Player.STATE_ENDED && nextUrl != null && !nextUrl.isEmpty()) {
                     playNextEpisode();
@@ -421,10 +425,7 @@ public class NativePlayerActivity extends Activity {
         });
 
         String title = currentEpisodeTitleView == null ? getIntent().getStringExtra("title") : currentEpisodeTitleView.getText().toString();
-        MediaItem item = new MediaItem.Builder()
-            .setUri(Uri.parse(currentUrl))
-            .setMediaId(title == null ? "XIPTV Play" : title)
-            .build();
+        MediaItem item = mediaItem(currentUrl,title);
         player.setMediaItem(item);
         if (resumePositionMs > 0L) player.seekTo(resumePositionMs);
         player.prepare();
@@ -535,12 +536,12 @@ public class NativePlayerActivity extends Activity {
 
         audioButton = makeIconButton("audio", "Ses parçası", false);
         audioButton.setContentDescription("Ses parçası");
-        audioButton.setOnClickListener(v -> showAudioTracks());
+        audioButton.setOnClickListener(v -> showTracks(C.TRACK_TYPE_AUDIO));
         addCompactButton(actionButtons, audioButton);
 
         subtitleButton = makeButton("CC");
         subtitleButton.setContentDescription("Altyazı");
-        subtitleButton.setOnClickListener(v -> showSubtitleTracks());
+        subtitleButton.setOnClickListener(v -> showTracks(C.TRACK_TYPE_TEXT));
         addCompactButton(actionButtons, subtitleButton);
 
         ImageButton volumeButton = makeIconButton("volume", "Ses seviyesi", false);
@@ -655,8 +656,11 @@ public class NativePlayerActivity extends Activity {
         lastCheckpointMs=now;
         long position = Math.max(0L, player.getCurrentPosition());
         long duration = Math.max(0L, player.getDuration());
-        getSharedPreferences("playback_progress", MODE_PRIVATE).edit()
-            .putLong(progressPreferenceKey, position).apply();
+        if (!isLive && player.getPlaybackState() != Player.STATE_IDLE) {
+            long resume = player.getPlaybackState() == Player.STATE_ENDED ? 0L : position;
+            getSharedPreferences("playback_progress", MODE_PRIVATE).edit()
+                .putLong(progressPreferenceKey, resume).apply();
+        }
         if (player.getPlaybackState() != Player.STATE_IDLE && (isLive || position > 0 || duration > 0)) {
             JSONObject entry = new JSONObject();
             try {
@@ -809,7 +813,8 @@ public class NativePlayerActivity extends Activity {
         savePlaybackPosition();
         liveIndex=index;currentUrl=url;
         progressPreferenceKey="native_player_position_"+Integer.toHexString(url.hashCode());
-        player.setMediaItem(new MediaItem.Builder().setUri(Uri.parse(url)).setMediaId(title).build());
+        resetTracks();
+        player.setMediaItem(mediaItem(url,title));
         player.prepare();player.play();
         if(currentEpisodeTitleView!=null)currentEpisodeTitleView.setText(title);
         setControlsVisible(false);showGestureFeedback(title);
@@ -1053,62 +1058,138 @@ public class NativePlayerActivity extends Activity {
         dialog.show();
     }
 
-    private void showSubtitleTracks() {
-        if (player == null) return;
-        boolean hasTextTracks = false;
-        for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
-            if (group.getType() == C.TRACK_TYPE_TEXT && group.length > 0) {
-                hasTextTracks = true;
-                break;
+    private MediaItem mediaItem(String url, String title) {
+        Uri uri = Uri.parse(url);
+        MediaItem.Builder builder = new MediaItem.Builder().setUri(uri)
+            .setMediaId(title == null ? "XIPTV Play" : title);
+        if ("file".equalsIgnoreCase(uri.getScheme()) && uri.getPath() != null) {
+            String path = uri.getPath();
+            int dot = path.lastIndexOf('.');
+            String base = dot > path.lastIndexOf('/') ? path.substring(0,dot) : path;
+            List<MediaItem.SubtitleConfiguration> files = new ArrayList<>();
+            for (String suffix : new String[]{"", ".tr", ".en"}) {
+                for (String ext : new String[]{"srt","vtt","ass","ssa"}) {
+                    File file = new File(base + suffix + "." + ext);
+                    if (!file.isFile() || !file.canRead() || file.length() == 0) continue;
+                    String mime = ext.equals("srt") ? "application/x-subrip" :
+                        ext.equals("vtt") ? "text/vtt" : "text/x-ssa";
+                    files.add(new MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(file))
+                        .setMimeType(mime).setLanguage(suffix.isEmpty() ? null : suffix.substring(1))
+                        .setLabel("Harici " + ext.toUpperCase(Locale.ROOT)).build());
+                }
             }
+            builder.setSubtitleConfigurations(files);
+        } else if (uri.isHierarchical()) {
+            String output = uri.getQueryParameter("output");
+            if ("m3u8".equalsIgnoreCase(output)) builder.setMimeType("application/x-mpegURL");
+            if ("mpd".equalsIgnoreCase(output)) builder.setMimeType("application/dash+xml");
         }
-        final boolean subtitleAvailable = hasTextTracks;
-        final String[] choices = { "Kapalı", "Altyazı seç" };
-        showControlDialog(new AlertDialog.Builder(this)
-            .setTitle("Altyazı")
-            .setSingleChoiceItems(choices,
-                player.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) ? 0 : 1,
-                (dialog, which) -> {
-                    dialog.dismiss();
-                    if (which == 0) {
-                        player.setTrackSelectionParameters(
-                            player.getTrackSelectionParameters().buildUpon()
-                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                                .build());
-                        if (subtitleButton != null) subtitleButton.setContentDescription("Altyazı: Kapalı");
-                    } else if (subtitleAvailable) {
-                        player.setTrackSelectionParameters(
-                            player.getTrackSelectionParameters().buildUpon()
-                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                .build());
-                        showControlDialog(new TrackSelectionDialogBuilder(this, "Altyazı seçimi", player, C.TRACK_TYPE_TEXT)
-                            .setAllowAdaptiveSelections(false)
-                            .setShowDisableOption(true)
-                            .build());
-                    } else {
-                        Toast.makeText(this, "Bu yayında seçilebilir altyazı izi bulunamadı.", Toast.LENGTH_SHORT).show();
-                    }
-                })
-            .setNegativeButton("Vazgeç", null)
-            .create());
+        return builder.build();
     }
 
-    private void showAudioTracks() {
+    private AlertDialog trackDialog;
+    private int menuType;
+    private int retries;
+    private final Runnable retryPlayback = () -> {
+        if (player != null && player.getPlayerError() != null && !isFinishing()) player.prepare();
+    };
+
+    private android.content.SharedPreferences trackPrefs() {
+        return getSharedPreferences("track_languages", MODE_PRIVATE);
+    }
+
+    private void resetTracks() {
+        controlsHandler.removeCallbacks(retryPlayback);
+        retries = 0;
+        if (trackDialog != null) trackDialog.dismiss();
+        resumeTracks = null;
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setPreferredAudioLanguage(trackPrefs().getString("audio","tr"))
+            .setPreferredTextLanguage(trackPrefs().getString("text",null))
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT,!trackPrefs().getBoolean("enabled",false))
+            .build());
+    }
+
+    private void showTracks(int type) {
         if (player == null) return;
-        boolean hasAudioTracks = false;
+        menuType = type;
+        trackDialog = new AlertDialog.Builder(this)
+            .setTitle(type == C.TRACK_TYPE_TEXT ? "Altyazı" : "Ses parçası")
+            .setSingleChoiceItems(new String[0], -1, null)
+            .setNegativeButton("Kapat", null).create();
+        showControlDialog(trackDialog);
+        refreshTracks();
+    }
+
+    private void refreshTracks() {
+        if (player == null || trackDialog == null || !trackDialog.isShowing()) return;
+        int type = menuType;
+        boolean text = type == C.TRACK_TYPE_TEXT;
+        List<String> labels = new ArrayList<>();
+        List<TrackSelectionOverride> choices = new ArrayList<>();
+        int selected = -1, count = 0;
+        if (text) {
+            labels.add("Kapalı");
+            choices.add(null);
+            if (player.getTrackSelectionParameters().disabledTrackTypes.contains(type)) selected = 0;
+        }
         for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
-            if (group.getType() == C.TRACK_TYPE_AUDIO && group.length > 0) {
-                hasAudioTracks = true;
-                break;
+            if (group.getType() != type) continue;
+            for (int i = 0; i < group.length; i++) {
+                androidx.media3.common.Format format = group.getTrackFormat(i);
+                String name = TrackPolicy.label(format.language,format.label,text,++count);
+                if (format.sampleMimeType != null) name += " · " + format.sampleMimeType;
+                boolean supported = group.isTrackSupported(i);
+                if (group.isTrackSelected(i)) selected = labels.size();
+                labels.add(supported ? name : name + " (desteklenmiyor)");
+                choices.add(supported ? new TrackSelectionOverride(group.getMediaTrackGroup(),i) : null);
             }
         }
-        if (!hasAudioTracks) {
-            Toast.makeText(this, "Bu yayında seçilebilir ses parçası bulunamadı.", Toast.LENGTH_SHORT).show();
-            return;
+        if (count == 0) {
+            labels.add(player.getPlayerError() != null ? "Kaynak açılamadı" :
+                player.getPlaybackState() == Player.STATE_READY || player.getPlaybackState() == Player.STATE_ENDED
+                ? (text ? "Altyazı bulunamadı" : "Ses parçası bulunamadı") : "Parçalar aranıyor…");
+            choices.add(null);
+        } else if (!text && count == 1) labels.set(0,labels.get(0)+" (tek parça)");
+        android.widget.ListView list = trackDialog.getListView();
+        list.setAdapter(new android.widget.ArrayAdapter<String>(trackDialog.getContext(),
+                android.R.layout.simple_list_item_single_choice,labels) {
+            @Override public boolean areAllItemsEnabled() { return false; }
+            @Override public boolean isEnabled(int row) { return (text && row == 0) || choices.get(row) != null; }
+        });
+        list.clearChoices();
+        if (selected >= 0) {
+            list.setItemChecked(selected,true);
+            list.setSelection(selected);
         }
-        showControlDialog(new TrackSelectionDialogBuilder(this, "Ses parçası seçimi", player, C.TRACK_TYPE_AUDIO)
-            .setAllowAdaptiveSelections(false)
-            .build());
+        list.setOnItemClickListener((parent,view,row,id) -> {
+            if (player == null || row < 0 || row >= choices.size()) return;
+            TrackSelectionOverride choice = choices.get(row);
+            if (choice == null && !(text && row == 0)) return;
+            trackDialog.dismiss();
+            selectTrack(type,choice);
+        });
+    }
+
+    void selectTrack(int type, TrackSelectionOverride choice) {
+        boolean text = type == C.TRACK_TYPE_TEXT;
+        var params = player.getTrackSelectionParameters().buildUpon()
+            .clearOverridesOfType(type).setTrackTypeDisabled(type,choice == null);
+        var prefs = trackPrefs().edit();
+        if (text) prefs.putBoolean("enabled",choice != null);
+        if (choice != null) {
+            params.setOverrideForType(choice);
+            String lang = TrackPolicy.language(choice.mediaTrackGroup.getFormat(choice.trackIndices.get(0)).language);
+            if (lang != null) {
+                prefs.putString(text ? "text" : "audio",lang);
+                if (text) params.setPreferredTextLanguage(lang);
+                else params.setPreferredAudioLanguage(lang);
+            }
+        }
+        player.setTrackSelectionParameters(params.build());
+        prefs.apply();
     }
 
     private void updateAudioButton(Tracks tracks) {
@@ -1231,10 +1312,8 @@ public class NativePlayerActivity extends Activity {
         }
         updateNextButtonVisibility();
         updatePipActions();
-        MediaItem next = new MediaItem.Builder()
-            .setUri(Uri.parse(urlToPlay))
-            .setMediaId(titleToPlay == null ? "Sonraki bölüm" : titleToPlay)
-            .build();
+        resetTracks();
+        MediaItem next = mediaItem(urlToPlay,titleToPlay);
         currentUrl = urlToPlay;
         historyIndex++;
         progressPreferenceKey = "native_player_position_" + Integer.toHexString(urlToPlay.hashCode());
@@ -1278,6 +1357,8 @@ public class NativePlayerActivity extends Activity {
     }
 
     private void releasePlayer() {
+        controlsHandler.removeCallbacks(retryPlayback);
+        if (trackDialog != null) trackDialog.dismiss();
         ExoPlayer oldPlayer = player;
         player = null;
         if (playerView != null) {

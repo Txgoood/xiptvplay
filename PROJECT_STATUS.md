@@ -1,7 +1,7 @@
 # XIPTV Play Android — Proje durumu / Tek Dal Birleştirme
 
-**Resmî Android dalı:** `tek-dal-birlestirme-xiptvplay-android`  
-**Yeni sürüm:** `v1.4.24 (versionCode 32)`  
+**Resmî Android dalı:** `feat/tv-experience-2.0`
+**Yeni sürüm:** `v1.5.38 (versionCode 91)`
 **Depo:** https://github.com/Txgoood/xiptvplay  
 **Derleme:** https://github.com/Txgoood/xiptvplay/actions/workflows/main.yml  
 **Kontrol durumu:** Kaynak dosyaları incelendi ve regresyon testleri eklendi; GitHub Actions / fiziksel cihaz sonucu ayrıca doğrulanmalı.
@@ -116,3 +116,8 @@
 - M3U bölüm ayrıştırması `S01E01` biçimindeki başlıkları yeniden tanır.
 - Yerel kontrollerde TypeScript, Vite derlemesi ve 59 regresyon testi başarılı. Playwright Edge ile gerçek MP4 üzerinde film ve Xtream bölüm geçmişi, yenileme sonrası devam etme ve M3U bölüm listesi doğrulandı.
 - İmzalı APK için [Android derlemeleri](https://github.com/Txgoood/xiptvplay/actions/workflows/main.yml). Fiziksel TV Box ve USB kontrolleri bekliyor.
+
+## Android v1.5.38 – Build 91
+- Doğrulanmış temel [#90](https://github.com/Txgoood/xiptvplay/actions/runs/47560063996), dal feat/tv-experience-2.0.
+- Native Media3 seçim menüsü, dil tercihleri, yerel altyazılar, DASH, geçici bağlantı hataları, indirme çakışmaları ve çocuk profili filtreleri güncellendi.
+- Sürüm ve APK denetimi ile önceki APK üzerine kurulum testi eklendi. Fiziksel cihaz ve gerçek kullanıcı verileri ayrıca doğrulanmalı.

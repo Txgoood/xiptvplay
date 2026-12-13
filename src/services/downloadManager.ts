@@ -126,6 +126,7 @@ async function runSingleDownload(
       let result: any;
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
+          if (cancelledDownloadIds.has(item.id)) throw new Error("İndirme iptal edildi.");
           result = await NativeDownload.downloadFile({
             id: item.id,
             url: rawUrl,
@@ -141,7 +142,7 @@ async function runSingleDownload(
           if (cancelledDownloadIds.has(item.id) || attempt >= 2 || !transient) throw downloadError;
           // Native downloader owns partial-file cleanup; never delete a different volume's file.
           const waitMs = 1200 * (attempt + 1);
-          console.warn(`[DownloadManager] Temporary network error; retrying in ${waitMs}ms: `, message);
+          console.warn(`[DownloadManager] Temporary network error; retrying in ${waitMs}ms`);
           await new Promise(resolve => setTimeout(resolve, waitMs));
           lastTime = undefined;
           smoothedBytesPerSecond = 0;
@@ -152,7 +153,8 @@ async function runSingleDownload(
       if (progressListener) { try { await progressListener.remove(); } catch {} }
       const savedPath = result.path || fullPath;
       const fileInfo = await Filesystem.stat(savedPath.startsWith('file://') ? {path:savedPath} : { path: savedPath, directory: Directory.Data });
-      const actualBytes = Number(fileInfo.size || result.bytes || 0);
+      const actualBytes = Number(fileInfo.size ?? result.bytes ?? 0);
+      if (result.bytes > 0 && actualBytes !== result.bytes) throw new Error("İndirilen dosya boyutu doğrulanamadı.");
       if (!Number.isFinite(actualBytes) || actualBytes <= 0) throw new Error('İndirilen dosya boş görünüyor; dosya doğrulanamadı.');
       const uri = result.fileUri ? { uri: result.fileUri } : await Filesystem.getUri({ path: savedPath, directory: Directory.Data });
       if (!uri.uri || !uri.uri.startsWith('file://')) throw new Error('Yerel dosya adresi doğrulanamadı.');
@@ -210,6 +212,7 @@ export function startDownload(
   onState?: DownloadTask['onState']
 ): void {
   const id = item.id;
+  if (activeDownloadIds.has(id) || pausedQueuedTasks.has(id) || downloadQueue.some(task => task.id === id)) return;
   // Aynı içerik için eski bir iptal işareti kalmışsa yeni indirmeyi engelleme.
   cancelledDownloadIds.delete(id);
   const task: DownloadTask = { id, item, onProgress, onDone, onError, onState };
@@ -336,9 +339,9 @@ async function processDownloadQueue(): Promise<void> {
     while (downloadQueue.length) {
       const task = downloadQueue.shift()!;
       if (cancelledDownloadIds.has(task.id)) continue;
-      task.onState?.('downloading');
       activeDownloadIds.add(task.id);
       activeTasks.set(task.id, task);
+      task.onState?.('downloading');
       refreshQueuePositions();
       try {
         await runSingleDownload(

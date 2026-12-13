@@ -9,6 +9,7 @@ import { Heart, Play, Trash2 } from 'lucide-react';
 
 interface FavoritesScreenProps {
   favorites: MediaItem[];
+  allowCategory?: (row:CategoryFavorite)=>boolean;
   profileId?: string;
   onOpenInfo?: (item:MediaItem)=>void;
   onPlayMedia: (item: MediaItem) => void;
@@ -19,6 +20,7 @@ interface FavoritesScreenProps {
 
 export const FavoritesScreen: React.FC<FavoritesScreenProps> = ({
   favorites,
+  allowCategory,
   profileId = 'parent',
   onOpenInfo,
   onPlayMedia,
@@ -26,7 +28,8 @@ export const FavoritesScreen: React.FC<FavoritesScreenProps> = ({
   onOpenCatalog,
   onOpenCategory,
 }) => {
-  const [categories,setCategories]=useState(()=>readCategoryFavorites(profileId));
+  const [savedCategories,setCategories]=useState(()=>readCategoryFavorites(profileId));
+  const categories=allowCategory?savedCategories.filter(allowCategory):savedCategories;
   const [kind,setKind]=useState('all');
   const tv=isTvMode();
   const [selected,setSelected]=useState<MediaItem|null>(null);
