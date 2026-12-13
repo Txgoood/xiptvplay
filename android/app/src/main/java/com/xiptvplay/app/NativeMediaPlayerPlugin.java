@@ -27,6 +27,8 @@ public class NativeMediaPlayerPlugin extends Plugin {
 
         Intent intent = new Intent(getContext(), NativePlayerActivity.class);
         intent.putExtra("url", url);
+        intent.putExtra("profileId", call.getString("profileId","parent"));
+        intent.putExtra("startMs", call.getInt("startMs",0));
         intent.putExtra("isLive", call.getBoolean("isLive", false));
         intent.putExtra("liveIndex", call.getInt("liveIndex", 0));
         if (call.getArray("liveQueue") != null) intent.putExtra("liveQueue", call.getArray("liveQueue").toString());

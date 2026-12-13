@@ -15,52 +15,33 @@ const STORAGE_KEYS = {
 
 // Safe localStorage wrapper for xiptvplay
 export class StorageService {
-  /** One-time migration for Build 35: start with zero IPTV connections on this device.
-   * Keep downloads, profiles, preferences and favorites untouched.
-   */
-  static prepareEmptyPlaylistInstall(): void {
-    if (localStorage.getItem(STORAGE_KEYS.EMPTY_START_MIGRATION) === 'done') return;
-    const previous = this.getPlaylists();
-    const deleted = this.getDeletedPlaylistIds();
-    for (const playlist of previous) deleted.add(playlist.id);
+  // Missing legacy markers are never evidence of an empty installation.
+  static initializeAndroidPlaylists(): void {
     try {
-      localStorage.setItem(STORAGE_KEYS.DELETED_PLAYLIST_IDS, JSON.stringify([...deleted]));
-      localStorage.setItem(STORAGE_KEYS.PLAYLISTS, '[]');
-      localStorage.setItem(STORAGE_KEYS.MANUAL_PLAYLISTS_ONLY, 'true');
-      localStorage.removeItem(STORAGE_KEYS.ACTIVE_PLAYLIST_ID);
-      this.inMemoryPlaylistItems.clear();
-      // Remove orphaned catalog shortcuts too; IndexedDB is cleared separately.
-      for (let i = localStorage.length - 1; i >= 0; i--) {
-        const key = localStorage.key(i);
-        if (key?.startsWith(STORAGE_KEYS.PLAYLIST_ITEMS_PREFIX)) localStorage.removeItem(key);
-        if (key?.startsWith('xiptv_catalog_session_')) localStorage.removeItem(key);
-      }
-      // Remove persisted catalogs only (not download/favorite data).
-      void this.clearPersistentPlaylistCatalogs(previous.map(p => p.id));
-      localStorage.setItem(STORAGE_KEYS.EMPTY_START_MIGRATION, 'done');
-    } catch (err) {
-      console.error('[StorageService] Could not prepare empty playlist start:', err);
+      if (localStorage.getItem(STORAGE_KEYS.MANUAL_PLAYLISTS_ONLY) === null)
+        localStorage.setItem(STORAGE_KEYS.MANUAL_PLAYLISTS_ONLY, 'true');
+      if (localStorage.getItem(STORAGE_KEYS.EMPTY_START_MIGRATION) !== 'done')
+        localStorage.setItem(STORAGE_KEYS.EMPTY_START_MIGRATION, 'done');
+    } catch {
+      // A read-only or full store must still be readable on startup.
     }
+  }
+
+  static selectedPlaylist(playlists: Playlist[]): Playlist | null {
+    const id = this.getActivePlaylistId();
+    return playlists.find(p => p.id === id) ?? playlists[0] ?? null;
+  }
+
+  static isCurrentSource(target: Playlist): boolean {
+    const current = this.getPlaylists().find(p => p.id === target.id);
+    return !!current && current.catalogRevision === target.catalogRevision &&
+      current.type === target.type && current.serverUrl === target.serverUrl &&
+      current.m3uUrl === target.m3uUrl && current.username === target.username &&
+      current.password === target.password;
   }
 
   static useManualPlaylistsOnly(): boolean {
     return localStorage.getItem(STORAGE_KEYS.MANUAL_PLAYLISTS_ONLY) === 'true';
-  }
-
-  private static async clearPersistentPlaylistCatalogs(ids: string[]): Promise<void> {
-    if (!ids.length) return;
-    try {
-      const db = await this.getDB();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('playlistItems', 'readwrite');
-        for (const id of ids) tx.objectStore('playlistItems').delete(id);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-      db.close();
-    } catch (error) {
-      console.warn('[StorageService] Catalog cleanup failed:', error);
-    }
   }
 
   static getDeletedPlaylistIds(): Set<string> {
@@ -120,7 +101,8 @@ export class StorageService {
       const raw = localStorage.getItem(STORAGE_KEYS.PLAYLISTS);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed.filter((p: Playlist) => !this.isPlaylistDeleted(p.id)) : [];
+      const deleted = this.getDeletedPlaylistIds();
+      return Array.isArray(parsed) ? parsed.filter((p: Playlist) => p?.id && !deleted.has(p.id)) : [];
     } catch (err) {
       console.error('[StorageService] Failed to load playlists:', err);
       return [];

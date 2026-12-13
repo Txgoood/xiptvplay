@@ -41,7 +41,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { DownloadNotifications } from './services/downloadNotifications';
 
 // Run before React initializes playlists or automatic Drive restore starts.
-if (Capacitor.getPlatform() === 'android') StorageService.prepareEmptyPlaylistInstall();
+if (Capacitor.getPlatform() === 'android') StorageService.initializeAndroidPlaylists();
 
 export default function App() {
   const [categoryShortcut,setCategoryShortcut]=useState<CategoryFavorite|null>(null);
@@ -172,7 +172,7 @@ export default function App() {
   const [favoriteItems, setFavoriteItems] = useState<MediaItem[]>(() => StorageService.getFavoriteItems());
 
   // Active Selected Playlist and Its Loaded Items
-  const [activePlaylist, setActivePlaylist] = useState<Playlist | null>(null);
+  const [activePlaylist, setActivePlaylist] = useState<Playlist | null>(() => StorageService.selectedPlaylist(playlists));
   const [catalogItems, setCatalogItems] = useState<MediaItem[]>([]);
   const [tmdbInfoItem, setTmdbInfoItem] = useState<MediaItem | null>(null);
   const [epgGuideItem, setEpgGuideItem] = useState<MediaItem | null>(null);
@@ -376,9 +376,12 @@ export default function App() {
 
 
 
+  // A failed read can yield an empty UI. Do not write it over existing data on mount.
+  const persistedLists = useRef({playlists, downloads, favoriteItems, activePlaylist});
   // Sync playlists to persistent storage whenever modified
   useEffect(() => {
-    StorageService.savePlaylists(playlists);
+    if (persistedLists.current.playlists !== playlists && StorageService.savePlaylists(playlists))
+      persistedLists.current.playlists = playlists;
     setStats((prev) => ({
       ...prev,
       activePlaylistsCount: playlists.length,
@@ -387,27 +390,22 @@ export default function App() {
 
   // Sync downloads to persistent storage
   useEffect(() => {
-    StorageService.saveDownloads(downloads);
+    if (persistedLists.current.downloads !== downloads && StorageService.saveDownloads(downloads))
+      persistedLists.current.downloads = downloads;
   }, [downloads]);
 
   // Sync favorites to persistent storage
   useEffect(() => {
-    StorageService.saveFavoriteItems(favoriteItems);
+    if (persistedLists.current.favoriteItems !== favoriteItems && StorageService.saveFavoriteItems(favoriteItems))
+      persistedLists.current.favoriteItems = favoriteItems;
   }, [favoriteItems]);
 
   // Aktif playlist id'sini kalıcı sakla (açılışta geri yüklemek için)
   useEffect(() => {
+    if (persistedLists.current.activePlaylist === activePlaylist) return;
     StorageService.setActivePlaylistId(activePlaylist ? activePlaylist.id : null);
+    persistedLists.current.activePlaylist = activePlaylist;
   }, [activePlaylist]);
-
-  // Açılışta kayıtlı (yoksa ilk) playlist'i otomatik seç
-  useEffect(() => {
-    const savedId = StorageService.getActivePlaylistId();
-    const target = playlists.find((p) => p.id === savedId) || playlists[0];
-    if (target) {
-      setActivePlaylist(target);
-    }
-  }, []);
 
   // Every imported or selected playlist must be rebuilt on this device:
   // Drive sync intentionally copies credentials, NOT the enormous catalog.
@@ -621,6 +619,11 @@ export default function App() {
         ]);
       }finally{if(deadline)clearTimeout(deadline);}
     };
+    if (!StorageService.isCurrentSource(target)) {
+      refreshingPlaylistIdsRef.current.delete(id);
+      releaseQueue();
+      return;
+    }
     if(isSelected())setIsCatalogLoading(StorageService.getPlaylistItems(id).length === 0);
     setPlaylists(prev=>prev.map(p=>p.id===id?{...p,lastSync:'Yenileniyor',statusLabel:'Bağlantı kontrol ediliyor...',errorMessage:undefined}:p));
     try {
@@ -644,11 +647,12 @@ export default function App() {
         const result=await XtreamClientService.fetchCatalog(
           effectiveServer,target.username,target.password,target.id,
           stage => {
+            if (!playlistsRef.current.some(p => p.id === id && p.catalogRevision === target.catalogRevision)) return;
             catalogStage = stage;
             setPlaylists(prev=>prev.map(p=>p.id===id?{...p,statusLabel:stage+' alınıyor...'}:p));
           },
           redirected ? undefined : (type, sectionItems) => {
-            if(!StorageService.getPlaylists().some(p=>p.id===id))return;
+            if (!StorageService.isCurrentSource(target)) return;
             const previous = retainedCatalog;
             const merged = [...previous.filter(item=>item.type!==type), ...isolateProviderItems(target, sectionItems)];
             retainedCatalog = merged;
@@ -690,7 +694,7 @@ export default function App() {
         throw Error('IPTV sunucusu boş katalog döndürdü. Eski kanal/film/dizi kayıtları korunuyor.');
       // The user may have permanently deleted this playlist while its
       // network refresh was pending. Never restore a stale catalog.
-      if (StorageService.isPlaylistDeleted(id)) return;
+      if (!StorageService.isCurrentSource(target)) return;
       StorageService.savePlaylistItems(id,items);
       setPlaylists(prev=>{
         const updated=prev.map(p=>p.id===id?{
@@ -714,6 +718,7 @@ export default function App() {
       if(isTvMode() && isSelected() && tvRecovery.current){setCurrentScreen(tvRecovery.current);tvRecovery.current=null;}
       showToast(`"${target.name}" kataloğu yüklendi: ${counts.live} canlı, ${counts.movie} film, ${counts.series} dizi.`);
     }catch(e:any){
+      if (!StorageService.isCurrentSource(target)) return;
       const message=e?.message||'Katalog indirme hatası';
       setPlaylists(prev=>prev.map(p=>p.id===id?{
         ...p,status:'error' as const,statusLabel:'Katalog yüklenemedi',
@@ -1650,12 +1655,14 @@ export default function App() {
       {/* Real Video Player Modal */}
       {activePlayerMedia && <Suspense fallback={<div className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center text-[#00f0ff]">Oynatıcı hazırlanıyor…</div>}><VideoPlayerModal
         key={activePlayerMedia.id}
+        profileId={historyProfileId}
         media={activePlayerMedia}
         initialPosition={watchHistory.find(entry => entry.id === activePlayerMedia.id && !entry.completed)?.positionSeconds}
         isOpen={!!activePlayerMedia}
         onClose={() => setActivePlayerMedia(null)}
         onProgress={(media, positionSeconds, durationSeconds, completed) => {
-          setWatchHistory(WatchHistoryService.record(profileRef.current, media, positionSeconds, durationSeconds, completed));
+          const entries = WatchHistoryService.record(historyProfileId, media, positionSeconds, durationSeconds, completed);
+          if (profileRef.current === historyProfileId) setWatchHistory(entries);
         }}
       /></Suspense>}
 

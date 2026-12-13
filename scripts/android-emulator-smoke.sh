@@ -19,10 +19,10 @@ adb shell settings put global animator_duration_scale 0
 PREVIOUS="$(find previous-apk -name '*.apk' -print -quit)"
 test -s "$PREVIOUS"
 adb install -r "$PREVIOUS"
-adb shell run-as "$PACKAGE" mkdir -p files
-adb shell run-as "$PACKAGE" touch files/upgrade-canary
+adb shell run-as "$PACKAGE" mkdir -p files/downloads
+printf 'upgrade-test' | adb shell -T run-as "$PACKAGE" tee files/downloads/upgrade-canary >/dev/null
 adb install -r "$APK"
-adb shell run-as "$PACKAGE" ls files/upgrade-canary
+test "$(adb exec-out run-as "$PACKAGE" cat files/downloads/upgrade-canary)" = upgrade-test
 echo "PASS: upgrade preserved private file"
 adb shell pm grant "$PACKAGE" android.permission.POST_NOTIFICATIONS || true
 adb logcat -c
@@ -42,6 +42,8 @@ adb shell pidof "$PACKAGE" > emulator-test-results/background-pid.txt
 adb shell monkey -p "$PACKAGE" -c android.intent.category.LAUNCHER 1
 sleep 5
 adb shell pidof "$PACKAGE" > emulator-test-results/reopened-pid.txt
+test "$(adb exec-out run-as "$PACKAGE" cat files/downloads/upgrade-canary)" = upgrade-test
+echo "PASS: file content preserved after reopen"
 adb logcat -d -v brief > emulator-test-results/quick-logcat.txt
 if grep -E -A 18 'FATAL EXCEPTION|Fatal signal' emulator-test-results/quick-logcat.txt | grep -E -B 6 -A 8 'Process: com\.xiptvplay\.app|>>> com\.xiptvplay\.app <<<|com\.xiptvplay\.app.*FATAL EXCEPTION' > emulator-test-results/crashes.txt; then
   echo "FAIL: App crash detected"; exit 1

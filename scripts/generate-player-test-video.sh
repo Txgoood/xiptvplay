@@ -22,3 +22,13 @@ for ext in mkv mp4; do
     -map 0:v -map 0:a -map 0:a -map 1:s -map 2:s -c copy -c:s "$codec" \
     -metadata:s:a:0 language=tur -metadata:s:a:1 language=eng -metadata:s:s:0 language=tur -metadata:s:s:1 language=eng "$assets/multi.$ext"
 done
+
+# Local VOD manifests use relative URIs, so the emulator needs no IPTV credentials.
+mkdir -p "$assets/streams"
+"$FFMPEG_BIN" -loglevel error -y -i "$assets/multi.mkv" -map 0:v -map 0:a -c copy "$assets/streams/movie.ts"
+"$FFMPEG_BIN" -loglevel error -y -i "$assets/multi.mkv" -map 0:v -map 0:a -c copy -f dash \
+  -adaptation_sets "id=0,streams=v id=1,streams=1 id=2,streams=2" "$assets/streams/movie.mpd"
+"$FFMPEG_BIN" -loglevel error -y -i "$assets/multi.mkv" -map 0:v -map 0:a -c copy -f hls \
+  -hls_playlist_type vod -master_pl_name master.m3u8 \
+  -var_stream_map "v:0,agroup:sound a:0,agroup:sound,language:tur,default:yes a:1,agroup:sound,language:eng,default:no" \
+  "$assets/streams/playlist_%v.m3u8"

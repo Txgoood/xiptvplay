@@ -33,6 +33,39 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class NativePlayerControlsTest {
+    @Test public void adaptiveAndTransportStreamsExposeAudioMenu() throws Exception {
+        Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File dir=new File(target.getCacheDir(),"streams");
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        for (String file : InstrumentationRegistry.getInstrumentation().getContext().getAssets().list("streams"))
+            copyAsset("streams/"+file,new File(dir,file));
+        for (String name : new String[]{"movie.ts","master.m3u8","movie.mpd"}) {
+            Intent intent=new Intent(target,NativePlayerActivity.class)
+                .putExtra("url",android.net.Uri.fromFile(new File(dir,name)).toString())
+                .putExtra("isLocalFile",true).putExtra("profileId","test-"+name)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try (ActivityScenario<NativePlayerActivity> scenario=ActivityScenario.launch(intent)) {
+                ready(scenario);
+                scenario.onActivity(a->{
+                    ExoPlayer p=player(a);
+                    button(a,"Ses parçası").performClick();
+                    try {
+                        Field field=NativePlayerActivity.class.getDeclaredField("trackDialog");
+                        field.setAccessible(true);
+                        android.app.AlertDialog dialog=(android.app.AlertDialog)field.get(a);
+                        android.widget.ListView list=dialog.getListView();
+                        assertTrue(name+" "+list.getCount(),list.getCount()>=2);
+                        int row=list.getCheckedItemPosition()==0?1:0;
+                        assertTrue(list.getAdapter().isEnabled(row));
+                        assertTrue(list.performItemClick(null,row,list.getAdapter().getItemId(row)));
+                        assertFalse(dialog.isShowing());
+                        assertFalse(p.getTrackSelectionParameters().overrides.isEmpty());
+                    } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+                });
+                ready(scenario);
+            }
+        }
+    }
     private static void copyAsset(String name, File file) throws Exception {
         try (InputStream in=InstrumentationRegistry.getInstrumentation().getContext().getAssets().open(name);
              FileOutputStream out=new FileOutputStream(file)) {

@@ -8,3 +8,4 @@ coverage/
 !.env.example
 /android/app/src/androidTest/assets/player-smoke.*
 /android/app/src/androidTest/assets/multi.*
+/android/app/src/androidTest/assets/streams/

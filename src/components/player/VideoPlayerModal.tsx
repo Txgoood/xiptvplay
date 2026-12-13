@@ -35,6 +35,7 @@ interface VideoPlayerModalProps {
   media: MediaItem | DownloadItem | null;
   isOpen: boolean;
   initialPosition?: number;
+  profileId?: string;
   onClose: () => void;
   onProgress?: (media: MediaItem | DownloadItem, positionSeconds: number, durationSeconds: number, completed?: boolean) => void;
 }
@@ -42,7 +43,7 @@ interface VideoPlayerModalProps {
 const PLAYBACK_SPEEDS = [0.5, 1.0, 1.25, 1.5, 2.0];
 
 const NativeMediaPlayer = registerPlugin<{
-  play(options: { url: string; title: string; isLocalFile?: boolean; bufferSeconds?: number; isLive?: boolean; liveQueue?: Array<{id:string; title:string; streamUrl:string}>; liveIndex?: number; nextUrl?: string; nextTitle?: string; nextNextUrl?: string; nextNextTitle?: string; offlineEpisodeQueue?: Array<{uri: string; title: string}> }): Promise<{ started: boolean; returnedToInline?: boolean; positionMs?: number; durationMs?: number; sameMedia?: boolean; history?: { index: number; positionMs: number; durationMs: number; completed: boolean }[] }>;
+  play(options: { profileId: string; startMs: number; url: string; title: string; isLocalFile?: boolean; bufferSeconds?: number; isLive?: boolean; liveQueue?: Array<{id:string; title:string; streamUrl:string}>; liveIndex?: number; nextUrl?: string; nextTitle?: string; nextNextUrl?: string; nextNextTitle?: string; offlineEpisodeQueue?: Array<{uri: string; title: string}> }): Promise<{ started: boolean; returnedToInline?: boolean; positionMs?: number; durationMs?: number; sameMedia?: boolean; history?: { index: number; positionMs: number; durationMs: number; completed: boolean }[] }>;
   stop(): Promise<void>;
 }>('NativeMediaPlayer');
 
@@ -58,6 +59,7 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
   media,
   isOpen,
   initialPosition = 0,
+  profileId = 'parent',
   onClose,
   onProgress,
 }) => {
@@ -371,6 +373,8 @@ export const VideoPlayerModal: React.FC<VideoPlayerModalProps> = ({
     if (videoRef.current) videoRef.current.pause();
     NativeMediaPlayer.play({
       url: playbackUrl,
+      profileId,
+      startMs: Math.max(0, Math.round(initialPosition * 1000)),
       isLocalFile: !!localFileUri,
       isLive: media.type === 'live',
       ...(media.type === 'live' && liveData.nativeLiveQueue ? {liveQueue:liveData.nativeLiveQueue,liveIndex:liveData.nativeLiveIndex} : {}),

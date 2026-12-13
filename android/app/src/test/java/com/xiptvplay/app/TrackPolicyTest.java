@@ -3,6 +3,11 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TrackPolicyTest {
+    @Test public void profileProgressDoesNotCollideOrExposeSource() {
+        assertNotEquals(TrackPolicy.progressKey("parent","Aa"),TrackPolicy.progressKey("parent","BB"));
+        assertNotEquals(TrackPolicy.progressKey("child","Aa"),TrackPolicy.progressKey("parent","Aa"));
+        assertFalse(TrackPolicy.progressKey("parent","stream-url").contains("stream-url"));
+    }
     @Test public void languageNamesAndFallback() {
         assertEquals("Türkçe",TrackPolicy.label("tur",null,false,1));
         assertEquals("İngilizce",TrackPolicy.label("eng",null,true,1));

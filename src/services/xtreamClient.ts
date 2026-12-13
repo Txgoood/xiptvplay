@@ -25,7 +25,7 @@ export interface XtreamCatalogResult {
 }
 
 export class XtreamClientService {
-  private static partialCatalogs = new Map<string, Record<string, any>>();
+  private static partialCatalogs = new Map<string, { expires: number; data: Record<string, any> }>();
   /**
    * Normalizes an IPTV URL ensuring a protocol exists and removing trailing slashes.
    */
@@ -202,8 +202,18 @@ export class XtreamClientService {
         };
 
         const cacheKey = JSON.stringify([playlistId, cleanUrl, username, password]);
-        const data: Record<string, any> = (!fresh && this.partialCatalogs.get(cacheKey)) || {};
-        if (!fresh) this.partialCatalogs.set(cacheKey, data);
+        const now = Date.now();
+        for (const [key, entry] of this.partialCatalogs)
+          if (entry.expires <= now) this.partialCatalogs.delete(key);
+        const data: Record<string, any> = (!fresh && this.partialCatalogs.get(cacheKey)?.data) || {};
+        this.partialCatalogs.delete(cacheKey);
+        if (!fresh) {
+          for (const key of this.partialCatalogs.keys()) {
+            if (this.partialCatalogs.size < 2) break;
+            this.partialCatalogs.delete(key);
+          }
+          this.partialCatalogs.set(cacheKey, { expires: now + 300000, data });
+        }
         const errors: string[] = [];
         const sections = [
           { type: 'live', categories: 'liveCategories', list: 'liveStreams', catAction: 'get_live_categories', action: 'get_live_streams' },
@@ -253,7 +263,7 @@ export class XtreamClientService {
                       if (entry.series_id != null) combined.set(String(entry.series_id), entry);
                     }
                   } catch (error) {
-                    console.warn('[XtreamClient] Global series lookup unavailable; category results retained.', error);
+                    console.warn('[XtreamClient] Global series lookup unavailable; category results retained.');
                   }
                 }
                 entries = [...combined.values()];
@@ -277,7 +287,7 @@ export class XtreamClientService {
         this.partialCatalogs.delete(cacheKey);
         return result;
       } catch (err: any) {
-        console.warn('[XtreamClient] Native catalog fetch failed:', err?.message || 'unknown');
+        console.warn('[XtreamClient] Native catalog fetch failed.');
         throw new Error(err?.message || 'IPTV kataloğu alınamadı. Sunucu ya da ağ bağlantısını kontrol edin.');
       }
     }
@@ -297,7 +307,7 @@ export class XtreamClientService {
       const data = await resp.json();
       return this.processCatalogData(data, cleanUrl, username, password, playlistId);
     } catch (err) {
-      console.warn('[XtreamClient] Catalog proxy failed:', err);
+      console.warn('[XtreamClient] Catalog proxy failed.');
       return { items: [], counts: { live: 0, movie: 0, series: 0 } };
     }
   }

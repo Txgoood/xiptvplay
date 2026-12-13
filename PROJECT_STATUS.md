@@ -1,7 +1,7 @@
 # XIPTV Play Android — Proje durumu / Tek Dal Birleştirme
 
 **Resmî Android dalı:** `feat/tv-experience-2.0`
-**Yeni sürüm:** `v1.5.38 (versionCode 91)`
+**Yeni sürüm:** `v1.5.39 (versionCode 92)`
 **Depo:** https://github.com/Txgoood/xiptvplay  
 **Derleme:** https://github.com/Txgoood/xiptvplay/actions/workflows/main.yml  
 **Kontrol durumu:** Kaynak dosyaları incelendi ve regresyon testleri eklendi; GitHub Actions / fiziksel cihaz sonucu ayrıca doğrulanmalı.
@@ -121,3 +121,8 @@
 - Doğrulanmış temel [#90](https://github.com/Txgoood/xiptvplay/actions/runs/47560063996), dal feat/tv-experience-2.0.
 - Native Media3 seçim menüsü, dil tercihleri, yerel altyazılar, DASH, geçici bağlantı hataları, indirme çakışmaları ve çocuk profili filtreleri güncellendi.
 - Sürüm ve APK denetimi ile önceki APK üzerine kurulum testi eklendi. Fiziksel cihaz ve gerçek kullanıcı verileri ayrıca doğrulanmalı.
+
+## Android v1.5.39 – Build 92
+- Build 91 ara sürümdür. Eksik Build 35 işaretinde eski playlist temizliği riski nedeniyle önerilmez.
+- Başlangıç artık kayıt silmez. Seçili playlist, profil bazlı oynatma konumu, tercih ve geç gelen katalog yanıtları için koruma eklendi.
+- #90 ve #91 üzerine ayrı güncelleme testleri, sertifika SHA-256 kontrolü, MPEG-TS, HLS ve DASH ses menüsü testleri eklendi.

@@ -116,6 +116,7 @@ public class NativePlayerActivity extends Activity {
     private int historyIndex;
     private final java.util.Map<Integer, JSONObject> history = new java.util.LinkedHashMap<>();
     private String progressPreferenceKey;
+    private String profileId = "parent";
     private ImageButton playPauseButton;
     private boolean displayedPause = false;
     private boolean scrubbing = false;
@@ -309,7 +310,9 @@ public class NativePlayerActivity extends Activity {
             url = Uri.fromFile(localFile).toString();
         }
         currentUrl = url;
-        progressPreferenceKey = "native_player_position_" + Integer.toHexString(url.hashCode());
+        profileId = getIntent().getStringExtra("profileId");
+        if (profileId == null || profileId.isEmpty()) profileId = "parent";
+        progressPreferenceKey = TrackPolicy.progressKey(profileId,url);
         nextUrl = getIntent().getStringExtra("nextUrl");
         nextTitle = getIntent().getStringExtra("nextTitle");
         nextNextUrl = getIntent().getStringExtra("nextNextUrl");
@@ -323,7 +326,12 @@ public class NativePlayerActivity extends Activity {
         }
         updateNextButtonVisibility();
 
-        resumePositionMs = isLive ? 0L : getSharedPreferences("playback_progress", MODE_PRIVATE).getLong(progressPreferenceKey, 0L);
+        var progress = getSharedPreferences("playback_progress", MODE_PRIVATE);
+        long fallback = Math.max(0, getIntent().getIntExtra("startMs",0));
+        if ("parent".equals(profileId) && fallback == 0) {
+            fallback = progress.getLong("native_player_position_" + Integer.toHexString(url.hashCode()),0L);
+        }
+        resumePositionMs = isLive ? 0L : progress.getLong(progressPreferenceKey, fallback);
         initializePlayer();
 
         orientationListener = new OrientationEventListener(this) {
@@ -812,7 +820,7 @@ public class NativePlayerActivity extends Activity {
         if(url.isEmpty())return;
         savePlaybackPosition();
         liveIndex=index;currentUrl=url;
-        progressPreferenceKey="native_player_position_"+Integer.toHexString(url.hashCode());
+        progressPreferenceKey = TrackPolicy.progressKey(profileId,url);
         resetTracks();
         player.setMediaItem(mediaItem(url,title));
         player.prepare();player.play();
@@ -1095,7 +1103,7 @@ public class NativePlayerActivity extends Activity {
     };
 
     private android.content.SharedPreferences trackPrefs() {
-        return getSharedPreferences("track_languages", MODE_PRIVATE);
+        return getSharedPreferences("track_languages_" + java.util.UUID.nameUUIDFromBytes(profileId.getBytes(java.nio.charset.StandardCharsets.UTF_8)), MODE_PRIVATE);
     }
 
     private void resetTracks() {
@@ -1316,7 +1324,7 @@ public class NativePlayerActivity extends Activity {
         MediaItem next = mediaItem(urlToPlay,titleToPlay);
         currentUrl = urlToPlay;
         historyIndex++;
-        progressPreferenceKey = "native_player_position_" + Integer.toHexString(urlToPlay.hashCode());
+        progressPreferenceKey = TrackPolicy.progressKey(profileId,urlToPlay);
         player.setMediaItem(next);
         player.prepare();
         player.play();

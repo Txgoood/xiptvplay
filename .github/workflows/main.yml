@@ -1,5 +1,5 @@
 name: Build Android APK
-run-name: XIPTV Play Android – v1.5.38 – Build 91 – Ses, altyazı ve güncelleme denetimi
+run-name: XIPTV Play Android – v1.5.39 – Build 92 – Veri koruma, profil ve çoklu ses testleri
 permissions:
   contents: read
   actions: read
@@ -128,6 +128,7 @@ jobs:
             echo "::error::APK was signed with a different SHA-1 certificate."
             exit 1
           }
+          grep -Fq 'certificate SHA-256 digest: 4cdbe5a278ff649d336a840cb7f7879a772802086f22c01887c1de1e32854721' /tmp/apk-certificate.txt
           "$BUILD_TOOLS/aapt" dump badging "$APK" | tee /tmp/apk-badging.txt
           grep -q "package: name='com.xiptvplay.app'" /tmp/apk-badging.txt
           grep -q "sdkVersion:'24'" /tmp/apk-badging.txt
@@ -137,7 +138,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: XIPTV-Play-v1.5.38-Build91-TV-EXPERIENCE-2.0
+          name: XIPTV-Play-v1.5.39-Build92-TV-EXPERIENCE-2.0
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
@@ -149,7 +150,17 @@ jobs:
           if-no-files-found: error
 
   emulator-smoke-test:
-    name: Android emulator smoke test
+    name: Android upgrade from Build ${{ matrix.previous }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - previous: 90
+            run: 47560063996
+            artifact: XIPTV-Play-v1.5.37-Build90-TV-EXPERIENCE-2.0
+          - previous: 91
+            run: 49101853286
+            artifact: XIPTV-Play-v1.5.38-Build91-TV-EXPERIENCE-2.0
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -169,15 +180,15 @@ jobs:
       - name: Download APK produced by build job
         uses: actions/download-artifact@v4
         with:
-          name: XIPTV-Play-v1.5.38-Build91-TV-EXPERIENCE-2.0
+          name: XIPTV-Play-v1.5.39-Build92-TV-EXPERIENCE-2.0
           path: emulator-apk
 
       - name: Download approved previous APK for in-place upgrade
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47560063996
-          name: XIPTV-Play-v1.5.37-Build90-TV-EXPERIENCE-2.0
+          run-id: ${{ matrix.run }}
+          name: ${{ matrix.artifact }}
           path: previous-apk
 
       - name: Download player controls test APK
@@ -203,7 +214,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-emulator-test-report
+          name: android-emulator-test-report-from-${{ matrix.previous }}
           path: emulator-test-results/
           if-no-files-found: warn
           retention-days: 14

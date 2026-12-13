@@ -36,6 +36,11 @@ final class TrackPolicy {
         return name;
     }
 
+    static String progressKey(String profile, String url) {
+        String identity = profile.length() + ":" + profile + url;
+        return "position_v2_" + java.util.UUID.nameUUIDFromBytes(identity.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
     static boolean retry(int status, boolean network, int attempts) {
         return attempts < 2 && (status == 0 ? network : status == 408 || status >= 500 && status <= 599);
     }
