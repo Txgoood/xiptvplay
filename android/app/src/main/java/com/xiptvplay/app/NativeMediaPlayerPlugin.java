@@ -12,6 +12,14 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "NativeMediaPlayer")
 public class NativeMediaPlayerPlugin extends Plugin {
     @PluginMethod
+    public void lastTracks(PluginCall call) {
+        String key = TrackPolicy.progressKey(call.getString("profileId","parent"),call.getString("url",""));
+        com.getcapacitor.JSObject result = new com.getcapacitor.JSObject();
+        result.put("info",getContext().getSharedPreferences("media_info94",0).getString(key,""));
+        call.resolve(result);
+    }
+
+    @PluginMethod
     public void stop(PluginCall call) {
         NativePlayerActivity.closeActivePlayer();
         call.resolve();

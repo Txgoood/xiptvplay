@@ -1,5 +1,5 @@
 name: Build Android APK
-run-name: XIPTV Play Android – v1.5.40 – Build 93 – HLS doğrulaması ve katalog kararlılığı
+run-name: XIPTV Play v1.5.41 Build 94 - Playback recovery and track details
 permissions:
   contents: read
   actions: read
@@ -138,7 +138,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: XIPTV-Play-v1.5.40-Build93-TV-EXPERIENCE-2.0
+          name: XIPTV-Play-v1.5.41-Build94-TV-EXPERIENCE-2.0
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
@@ -147,6 +147,33 @@ jobs:
         with:
           name: player-controls-test-apk
           path: android/app/build/outputs/apk/androidTest/debug/*-androidTest.apk
+          if-no-files-found: error
+
+
+      - name: Build optional recovery APK from the Build 93 source
+        if: github.event.before == 'aeefc0214e61878f2e78af8cd2c0173a9e3933f5'
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/recovery" aeefc0214e61878f2e78af8cd2c0173a9e3933f5
+          cd "$RUNNER_TEMP/recovery"
+          sed -i 's/versionCode 93/versionCode 95/;s/versionName "1.5.40"/versionName "1.5.40-recovery"/' android/app/build.gradle
+          npm ci
+          npm run build
+          npx cap sync android
+          cd android
+          bash gradlew :app:assembleDebug
+          TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$TOOLS/apksigner" verify --print-certs "$APK" > /tmp/recovery-cert
+          grep -Fq '4cdbe5a278ff649d336a840cb7f7879a772802086f22c01887c1de1e32854721' /tmp/recovery-cert
+          "$TOOLS/aapt" dump badging "$APK" > /tmp/recovery-info
+          grep -Fq "package: name='com.xiptvplay.app' versionCode='95'" /tmp/recovery-info
+          cp "$APK" "$GITHUB_WORKSPACE/XIPTV-Play-Build93-Recovery95.apk"
+      - uses: actions/upload-artifact@v4
+        if: github.event.before == 'aeefc0214e61878f2e78af8cd2c0173a9e3933f5'
+        with:
+          name: XIPTV-Play-Build93-Recovery95
+          path: XIPTV-Play-Build93-Recovery95.apk
           if-no-files-found: error
 
   emulator-smoke-test:
@@ -158,9 +185,9 @@ jobs:
           - previous: 90
             run: 47560063996
             artifact: XIPTV-Play-v1.5.37-Build90-TV-EXPERIENCE-2.0
-          - previous: 92
-            run: 49102446378
-            artifact: XIPTV-Play-v1.5.39-Build92-TV-EXPERIENCE-2.0
+          - previous: 93
+            run: 49158371367
+            artifact: XIPTV-Play-v1.5.40-Build93-TV-EXPERIENCE-2.0
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -180,7 +207,7 @@ jobs:
       - name: Download APK produced by build job
         uses: actions/download-artifact@v4
         with:
-          name: XIPTV-Play-v1.5.40-Build93-TV-EXPERIENCE-2.0
+          name: XIPTV-Play-v1.5.41-Build94-TV-EXPERIENCE-2.0
           path: emulator-apk
 
       - name: Download approved previous APK for in-place upgrade

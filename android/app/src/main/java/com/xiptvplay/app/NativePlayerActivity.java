@@ -364,7 +364,8 @@ public class NativePlayerActivity extends Activity {
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(30000);
         DefaultDataSource.Factory dataSourceFactory = new DefaultDataSource.Factory(this, httpFactory);
-        player = new ExoPlayer.Builder(this)
+        playbackFactory = dataSourceFactory;
+        player = new ExoPlayer.Builder(this, new androidx.media3.exoplayer.DefaultRenderersFactory(this).setEnableDecoderFallback(true))
             .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory))
             .setLoadControl(loadControl).build();
         if (resumeTracks == null) resetTracks();
@@ -389,6 +390,7 @@ public class NativePlayerActivity extends Activity {
                     }
                     cause = cause.getCause();
                 }
+                if (status == 0 && (recoverSource(error) || recoverAudio(error))) return;
                 boolean network = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
                     || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT;
                 if (player != null && TrackPolicy.retry(status,network,retries)) {
@@ -402,6 +404,8 @@ public class NativePlayerActivity extends Activity {
 
             @Override
             public void onTracksChanged(Tracks tracks) {
+                String info = trackInfo(tracks);
+                if (!info.isEmpty() && currentUrl!=null && !isLive) getSharedPreferences("media_info94",MODE_PRIVATE).edit().putString(TrackPolicy.progressKey(profileId,currentUrl),info).apply();
                 updateSubtitleButton(tracks);
                 updateAudioButton(tracks);
                 refreshTracks();
@@ -543,6 +547,7 @@ public class NativePlayerActivity extends Activity {
         bottomBar.addView(actionsScroll,new LinearLayout.LayoutParams(-1,dp(48)));
 
         audioButton = makeIconButton("audio", "Ses parçası", false);
+        audioButton.setOnLongClickListener(v -> { if(player!=null) showControlDialog(new AlertDialog.Builder(this).setTitle("Teknik medya bilgileri").setMessage(trackInfo(player.getCurrentTracks())+"\nSes düzeyi %"+Math.round(player.getVolume()*100)).setNegativeButton("Kapat",null).create()); return true; });
         audioButton.setContentDescription("Ses parçası");
         audioButton.setOnClickListener(v -> showTracks(C.TRACK_TYPE_AUDIO));
         addCompactButton(actionButtons, audioButton);
@@ -1106,7 +1111,88 @@ public class NativePlayerActivity extends Activity {
         return getSharedPreferences("track_languages_" + java.util.UUID.nameUUIDFromBytes(profileId.getBytes(java.nio.charset.StandardCharsets.UTF_8)), MODE_PRIVATE);
     }
 
+    private DefaultDataSource.Factory playbackFactory;
+    private boolean formatRetried, audioRetried;
+
+    private boolean recoverSource(PlaybackException error) {
+        if (player == null || player.getCurrentMediaItem() == null) return false;
+        int code = error.errorCode;
+        boolean manifest = code == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED
+            || code == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED;
+        boolean container = code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+            || code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED;
+        if (formatRetried || (!manifest && !container) || currentUrl == null ||
+            !currentUrl.matches("(?i)^https?://.*")) return false;
+        formatRetried = true;
+        MediaItem item = player.getCurrentMediaItem();
+        long position = Math.max(0,player.getCurrentPosition());
+        if (manifest) {
+            // A playlist suffix can redirect to a regular MP4, MKV or TS.
+            player.setMediaSource(new androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(playbackFactory)
+                .createMediaSource(item),position);
+        } else {
+            player.setMediaItem(item.buildUpon().setMimeType("application/x-mpegURL").build(),position);
+        }
+        player.prepare();
+        return true;
+    }
+
+    private boolean recoverAudio(PlaybackException error) {
+        if (player == null || audioRetried) return false;
+        boolean audio = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED
+            || error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED;
+        if (error instanceof androidx.media3.exoplayer.ExoPlaybackException) {
+            androidx.media3.common.Format f = ((androidx.media3.exoplayer.ExoPlaybackException)error).rendererFormat;
+            audio |= f != null && f.sampleMimeType != null && f.sampleMimeType.startsWith("audio/");
+        }
+        if (!audio) return false;
+        audioRetried = true;
+        TrackSelectionOverride alternate = null;
+        int best = -1;
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+            if (g.getType()!=C.TRACK_TYPE_AUDIO) continue;
+            for (int i=0;i<g.length;i++) {
+                if (!g.isTrackSupported(i) || g.isTrackSelected(i)) continue;
+                androidx.media3.common.Format f = g.getTrackFormat(i);
+                int score = ("tr".equals(f.language)||"tur".equals(f.language)?2:0)
+                    + ("audio/mp4a-latm".equals(f.sampleMimeType)?1:0);
+                if (score>best) {best=score; alternate=new TrackSelectionOverride(g.getMediaTrackGroup(),i);}
+            }
+        }
+        if (alternate==null) return false;
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+            .setOverrideForType(alternate).build());
+        Toast.makeText(this,"Ses hatası nedeniyle başka bir ses parçası deneniyor",Toast.LENGTH_LONG).show();
+        player.prepare();
+        return true;
+    }
+
+    private String trackInfo(Tracks tracks) {
+        StringBuilder result = new StringBuilder();
+        for (Tracks.Group g: tracks.getGroups()) {
+            if (g.getType()!=C.TRACK_TYPE_AUDIO && g.getType()!=C.TRACK_TYPE_TEXT) continue;
+            for (int i=0;i<g.length && result.length()<600;i++) {
+                androidx.media3.common.Format f=g.getTrackFormat(i);
+                result.append(g.getType()==C.TRACK_TYPE_AUDIO?"Ses ":"Altyazı ")
+                    .append(f.language==null?"?":f.language).append(" · ").append(trackFormat(f))
+                    .append(g.isTrackSupported(i)?"":" (desteklenmiyor)").append("\n");
+            }
+        }
+        return result.toString().trim();
+    }
+
+    private String trackFormat(androidx.media3.common.Format f) {
+        String mime = f.sampleMimeType==null?"":f.sampleMimeType;
+        String codec = f.codecs==null?"":f.codecs;
+        if (mime.contains("media3-cues")) mime=codec.contains("pgs")?"PGS":
+            codec.contains("subrip")?"SRT":codec.contains("vtt")?"WebVTT":
+            codec.contains("ssa")?"ASS/SSA":"Altyazı";
+        return mime+(f.channelCount>0?" · "+f.channelCount+" kanal":"")
+            +((f.selectionFlags & C.SELECTION_FLAG_FORCED)!=0?" · Zorunlu":"");
+    }
+
     private void resetTracks() {
+        formatRetried = audioRetried = false;
         controlsHandler.removeCallbacks(retryPlayback);
         retries = 0;
         if (trackDialog != null) trackDialog.dismiss();
@@ -1148,7 +1234,7 @@ public class NativePlayerActivity extends Activity {
             for (int i = 0; i < group.length; i++) {
                 androidx.media3.common.Format format = group.getTrackFormat(i);
                 String name = TrackPolicy.label(format.language,format.label,text,++count);
-                if (format.sampleMimeType != null) name += " · " + format.sampleMimeType;
+                name += " · " + trackFormat(format) + " · #" + count;
                 boolean supported = group.isTrackSupported(i);
                 if (group.isTrackSelected(i)) selected = labels.size();
                 labels.add(supported ? name : name + " (desteklenmiyor)");

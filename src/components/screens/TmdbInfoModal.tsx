@@ -1,3 +1,4 @@
+import {Capacitor, registerPlugin} from '@capacitor/core';
 import { isTvMode } from '../../services/tvNavigation';
 import React, { useEffect, useState } from 'react';
 import { X, Play, Download, Star, Film, Loader2, ExternalLink, Layers3, Heart, CalendarDays } from 'lucide-react';
@@ -24,7 +25,17 @@ interface Props {
   onOpenSeries: (item: MediaItem) => void;
 }
 
+const trackReader=registerPlugin<{lastTracks(options:{profileId:string;url:string}):Promise<{info:string}>}>('NativeMediaPlayer');
 export const TmdbInfoModal: React.FC<Props> = ({ profileId = 'parent', media, catalog = [], isChildMode = false, onSelectRelated, onClose, onPlay, onDownload, onOpenSeries, onFavorite, onSchedule }) => {
+  const [tracks,setTracks]=useState('');
+  useEffect(()=>{
+    let active=true;
+    setTracks('');
+    if (media?.type==='movie' && media.streamUrl && Capacitor.isNativePlatform()) {
+      trackReader.lastTracks({profileId,url:media.streamUrl}).then(r=>{if(active)setTracks(r.info)}).catch(()=>{});
+    }
+    return ()=>{active=false};
+  },[profileId,media?.streamUrl,media?.type]);
   const [trailerOpen,setTrailerOpen]=useState(false);
   const closeTrailer=React.useCallback(()=>setTrailerOpen(false),[]);
   const [details, setDetails] = useState<TmdbDetails | null>(null);
@@ -83,6 +94,7 @@ export const TmdbInfoModal: React.FC<Props> = ({ profileId = 'parent', media, ca
         <div className={`p-5 -mt-10 relative space-y-4 ${tv?"tv-movie-content":""}`}>
           <div className={tv?"tv-movie-meta":"contents"}>
           <h2 className="text-xl font-bold">{details?.title || media.title}</h2>
+          {tracks && <details className="my-2 text-sm text-teal-200"><summary>Son oynatmadaki ses ve altyazılar</summary><div className="whitespace-pre-line">{tracks}</div></details>}
           <div className="flex gap-3 items-center text-xs text-[#b9cacb]">
             {details && Number.isFinite(details.rating) && <span className="flex items-center gap-1 text-amber-300"><Star size={14}/> {details.rating.toFixed(1)} / 10 TMDB</span>}
             <span>{details?.releaseDate?.slice(0, 4) || media.year || ''}</span>
