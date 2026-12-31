@@ -1,12 +1,19 @@
 # XIPTV Play Android — Proje durumu / Tek Dal Birleştirme
 
 **Resmî Android dalı:** `feat/tv-experience-2.0`
-**Yeni sürüm:** `v1.5.40 (versionCode 93)`
-**Depo:** https://github.com/Txgoood/xiptvplay  
-**Derleme:** https://github.com/Txgoood/xiptvplay/actions/workflows/main.yml  
-**Kontrol durumu** [Build 93 kaynak commit’i](https://github.com/Txgoood/xiptvplay/commit/f3c0cdb4269491875fa60bd3b77bc4be5f41421b) ve [Actions #473](https://github.com/Txgoood/xiptvplay/actions/runs/49158371367) doğrulandı. #90 ve #92 üzerine güncelleme, test dosyasının korunması ve her iki emülatörde üç oynatıcı testi geçti. Fiziksel cihaz doğrulaması bekliyor.
+**Yeni sürüm** `v1.5.41 (versionCode 94)`
 
-[APK arşivi](https://github.com/Txgoood/xiptvplay/actions/runs/49158371367/artifacts/16694682795) · [Denetim raporu](ANDROID_AUDIT.md)
+[Kaynak 898a3a2](https://github.com/Txgoood/xiptvplay/commit/898a3a234d9a677f29cabc2955aa77d6e11db70f) · [Actions #475](https://github.com/Txgoood/xiptvplay/actions/runs/52925733971) · [Güncelleme APK](https://github.com/Txgoood/xiptvplay/actions/runs/52925733971/artifacts/18313955603)
+
+- Media3, oynatma listesi ile dosya biçimi uyuşmazsa bir kez alternatif okuma yöntemini dener. HTTP 403 yanıtında formatı değiştirmez.
+- Çözücü başlatılamadığında alternatif çözücü ve ses hatasında uygun başka parça denenir. Ek DTS veya TrueHD yazılım çözücüsü yok.
+- Ses ve altyazı menüsü sıra numarasını gösterir. Ses parçası düğmesine uzun basmak teknik bilgileri açar. Film detayında son oynatmadaki parçalar profil ve adres bazında gösterilir.
+- Cihazda kontrol edilecekler arasında yanlış uzantılı yayınlar, PGS çizimi, ses geçişi ve profil kayıtları bulunuyor. Uygulamayı kaldırmadan güncelleyin.
+- [Build 93 orijinal arşivi](https://github.com/Txgoood/xiptvplay/actions/runs/49158371367/artifacts/16694682795) · [Build 93 kaynak kodundan kurtarma APK'sı](https://github.com/Txgoood/xiptvplay/actions/runs/52925733971/artifacts/18313576569). Kurtarma sürüm kodu 95 yalnızca 94'ten eski davranışa dönmek içindir. Sonraki normal sürümde en az 96 kullanın. Kurtarma kurulumu fiziksel cihazda test edilmedi.
+
+[Build 93 denetimi](ANDROID_AUDIT.md)
+
+Build 90 ve 93 üzerine emülatör güncellemeleri, özel test dosyasının korunması ve oynatıcı testleri geçti. Gerçek hesap ile oturum devamı ve cihazdaki yayınlar ayrıca doğrulanmalı.
 
 ## Kaynak karşılaştırması (4 Kasım 2026)
 - Baz: `fix-series-on-build248-20261101`, Android v1.4.11 (19).
