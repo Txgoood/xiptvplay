@@ -86,9 +86,9 @@ public class NativePlayerControlsTest {
 
     @Test public void offlineMultiTrackAndSidecars() throws Exception {
         Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
-        for (String name : new String[]{"multi.mkv","multi.mp4","player-smoke.mp4"}) {
+        for (String name : new String[]{"multi.mkv","multi.mp4","wrong.m3u8","player-smoke.mp4"}) {
             File clip=new File(target.getCacheDir(),name);
-            copyAsset(name,clip);
+            copyAsset(name.equals("wrong.m3u8")?"multi.mp4":name,clip);
             boolean external=name.startsWith("player");
             if (external) {
                 for (String sub : new String[]{"player-smoke.tr.srt","player-smoke.en.vtt"})

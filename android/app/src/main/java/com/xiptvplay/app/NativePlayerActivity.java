@@ -1122,7 +1122,7 @@ public class NativePlayerActivity extends Activity {
         boolean container = code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
             || code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED;
         if (formatRetried || (!manifest && !container) || currentUrl == null ||
-            !currentUrl.matches("(?i)^https?://.*")) return false;
+            !currentUrl.matches("(?i)^(https?|file)://.*")) return false;
         formatRetried = true;
         MediaItem item = player.getCurrentMediaItem();
         long position = Math.max(0,player.getCurrentPosition());

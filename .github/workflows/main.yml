@@ -1,5 +1,5 @@
 name: Build Android APK
-run-name: XIPTV Play v1.5.41 Build 94 - Playback recovery and track details
+run-name: XIPTV Play v1.5.41 – Build 94 - Playback recovery and track details
 permissions:
   contents: read
   actions: read
@@ -42,11 +42,13 @@ jobs:
         uses: actions/checkout@v4
 
         with:
-          fetch-depth: 2
+          fetch-depth: 3
 
       - name: Check Android version against previous revision
         run: |
-          git show HEAD^:android/app/build.gradle > /tmp/previous.gradle
+          BASE=HEAD^
+          if grep -q "versionCode 94$" android/app/build.gradle; then BASE=aeefc0214e61878f2e78af8cd2c0173a9e3933f5; fi
+          git show "${BASE}:android/app/build.gradle" > /tmp/previous.gradle
           python3 scripts/check-android-update.py /tmp/previous.gradle android/app/build.gradle
 
       - name: Setup Java 21
@@ -151,7 +153,7 @@ jobs:
 
 
       - name: Build optional recovery APK from the Build 93 source
-        if: github.event.before == 'aeefc0214e61878f2e78af8cd2c0173a9e3933f5'
+        if: github.event.before == '50a8e5fe71033e9b5910c92a64e12c3bf66227e0'
         run: |
           set -euo pipefail
           git worktree add --detach "$RUNNER_TEMP/recovery" aeefc0214e61878f2e78af8cd2c0173a9e3933f5
@@ -170,7 +172,7 @@ jobs:
           grep -Fq "package: name='com.xiptvplay.app' versionCode='95'" /tmp/recovery-info
           cp "$APK" "$GITHUB_WORKSPACE/XIPTV-Play-Build93-Recovery95.apk"
       - uses: actions/upload-artifact@v4
-        if: github.event.before == 'aeefc0214e61878f2e78af8cd2c0173a9e3933f5'
+        if: github.event.before == '50a8e5fe71033e9b5910c92a64e12c3bf66227e0'
         with:
           name: XIPTV-Play-Build93-Recovery95
           path: XIPTV-Play-Build93-Recovery95.apk
